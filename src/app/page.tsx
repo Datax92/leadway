@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { IS_DEMO, DEMO_ACCOUNTS, DEMO_PASSWORD } from "@/lib/demo/store";
 import { ShieldCheck, User, Lock, Mail, AlertCircle, Info, Eye, EyeOff } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import CursorGrid from "@/components/effects/CursorGrid";
 
 function describeSignInError(code: string | undefined): string {
   switch (code) {
@@ -92,9 +93,9 @@ export default function LoginPage() {
         }
       `}} />
 
-      {/* Grid Pattern Background */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:40px_40px]" />
-      
+      {/* Cursor Grid Background - same as home page */}
+      <CursorGrid />
+
       {/* Animated Gradient Blobs */}
       <div className="absolute top-1/4 left-1/4 h-[35rem] w-[35rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-400/20 blur-[120px] animate-drift-slow pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 h-[30rem] w-[30rem] translate-x-1/2 translate-y-1/2 rounded-full bg-indigo-300/20 blur-[120px] animate-drift-slower pointer-events-none" />
