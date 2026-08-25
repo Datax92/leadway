@@ -5,6 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useProtectedRoute } from "@/hooks/useProtectedRoute";
 import { useLeads, type Lead } from "@/hooks/useLeads";
 import { useEmployees } from "@/hooks/useEmployees";
+import { useCampaigns } from "@/hooks/useCampaigns";
 import { SelectPill, SelectOption } from "@/app/admin/SelectPill";
 import { LeadSection, Banner, FullPageSpinner, LabelledInput } from "@/components/admin/AdminShared";
 import { AssignModal } from "@/components/admin/AssignModal";
@@ -12,7 +13,7 @@ import {
   Trash2, Plus, Search, User, Phone, Mail, MapPin,
   Calendar, AlertCircle, Target, UserCheck,
   FileText, Sparkles, PhoneCall,
-  UserPlus, Workflow, History, HandCoins
+  UserPlus, Workflow, History, HandCoins, Megaphone
 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { DateTimePicker } from "@/components/ui/DateTimePicker";
@@ -27,6 +28,7 @@ export default function NewLeadsPage() {
   const isAdmin = role === "admin";
   const { leads, loading: leadsLoading, error: leadsError } = useLeads(isAdmin ? "admin" : null);
   const { employees, error: employeesError } = useEmployees(isAdmin);
+  const { campaigns } = useCampaigns(leads, [], "ALL", isAdmin);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [periodFilter, setPeriodFilter] = useState<RangeKey>("ALL");
@@ -43,6 +45,7 @@ export default function NewLeadsPage() {
   const [newCity, setNewCity] = useState("");
   const [newStatus, setNewStatus] = useState<LeadStatus>("NEW");
   const [newAssignee, setNewAssignee] = useState<string>("");
+  const [newCampaignId, setNewCampaignId] = useState<string>("");
   const [newCreatedAt, setNewCreatedAt] = useState<string>("");
 
   const [followUps, setFollowUps] = useState<Array<{ message: string; callMade: boolean; occurredAt: string }>>([]);
@@ -99,6 +102,20 @@ export default function NewLeadsPage() {
     }));
   }, []);
 
+  const campaignOptions = useMemo(() => {
+    const direct = [{ value: "", label: "(No Campaign / Direct)", description: "Direct intake or unassigned" }];
+    const list = campaigns.map((camp) => ({
+      value: camp.id,
+      label: camp.name,
+      badge: {
+        text: camp.status === "ACTIVE" ? "Running" : camp.status === "COMPLETED" ? "Completed" : camp.status,
+        className: camp.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-slate-100 text-slate-700 border border-slate-200"
+      },
+      description: `${camp.platform}${camp.category ? ` • ${camp.category}` : ""}`,
+    }));
+    return [...direct, ...list];
+  }, [campaigns]);
+
   const filteredLeads = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const range = resolveRange(periodFilter);
@@ -122,6 +139,7 @@ export default function NewLeadsPage() {
     setNewCity("");
     setNewStatus("NEW");
     setNewAssignee("");
+    setNewCampaignId("");
     setNewCreatedAt("");
     setFollowUps([]);
     setDealDesc("");
@@ -208,6 +226,8 @@ export default function NewLeadsPage() {
         };
       }
 
+      const matchedCampaign = campaigns.find((c) => c.id === newCampaignId);
+
       const res = await createLead(token, {
         name: newName.trim(),
         phone: newPhone.trim() || undefined,
@@ -215,6 +235,8 @@ export default function NewLeadsPage() {
         city: newCity.trim() || undefined,
         status: newStatus,
         assignedUserId: newAssignee || null,
+        campaignId: newCampaignId || null,
+        campaignName: matchedCampaign?.name || null,
         createdAt: newCreatedAt ? new Date(newCreatedAt).toISOString() : undefined,
         followUps: followUps.length > 0 ? followUps.map(f => ({ ...f, message: f.message.trim() })) : undefined,
         deal: dealData
@@ -516,6 +538,19 @@ export default function NewLeadsPage() {
                     disabled={busy}
                     leftIcon={<UserCheck size={15} />}
                     placeholder="Select team member..."
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700">Associated Marketing Campaign</label>
+                  <CustomSelect<string>
+                    id="import-lead-campaign"
+                    value={newCampaignId}
+                    onChange={setNewCampaignId}
+                    options={campaignOptions}
+                    disabled={busy}
+                    leftIcon={<Megaphone size={15} />}
+                    placeholder="Select campaign..."
                   />
                 </div>
               </div>

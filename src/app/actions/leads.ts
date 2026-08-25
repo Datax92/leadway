@@ -293,6 +293,8 @@ export async function createLead(
     city?: string;
     status: LeadStatus;
     assignedUserId?: string | null;
+    campaignId?: string | null;
+    campaignName?: string | null;
     createdAt?: string; // ISO date string for backdating
     followUps?: Array<{ message: string; callMade: boolean; occurredAt: string }>;
     deal?: {
@@ -328,6 +330,9 @@ export async function createLead(
     // Parse creation date
     const creationTime = input.createdAt ? new Date(input.createdAt) : new Date();
 
+    const campaignId = input.campaignId?.trim() || null;
+    const campaignName = input.campaignName?.trim() || null;
+
     await adminDb.runTransaction(async (t: Transaction) => {
       t.create(leadRef, {
         name,
@@ -335,12 +340,12 @@ export async function createLead(
         email: input.email?.trim() || null,
         city: input.city?.trim() || null,
         customFields: {},
-        source: "MANUAL_ENTRY",
+        source: campaignId ? "CAMPAIGN_IMPORT" : "MANUAL_ENTRY",
         status: effectiveStatus,
         assignedUserId: input.assignedUserId || null,
         attemptedAssignees: input.assignedUserId ? [input.assignedUserId] : [],
-        campaignId: null,
-        campaignName: null,
+        campaignId,
+        campaignName,
         adId: null,
         adName: null,
         adsetName: null,
@@ -454,9 +459,9 @@ export async function createLead(
           amountReceived,
           payableAmount,
           profit,
-          campaignId: null,
-          campaignName: null,
-          source: "MANUAL_ENTRY",
+          campaignId,
+          campaignName,
+          source: campaignId ? "CAMPAIGN_IMPORT" : "MANUAL_ENTRY",
           dealDate,
           enteredAt: creationTime,
         });

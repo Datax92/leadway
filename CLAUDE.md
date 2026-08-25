@@ -107,8 +107,10 @@ Four restyled tables in `admin/page.tsx` (columns/data/sort unchanged):
 ### Pages (Isolated Routes)
 
 - `/home` — Splash screen with entrance animations and quick access cards.
-- `/admin/leads/all` — Global Pipeline
-- `/admin/leads/pending` — Pending Leads
+- `/admin/leads/active` — Active Leads Pipeline
+- `/admin/leads/new` — New Leads Queue & Manual Lead Import
+- `/admin/leads/closed` — Converted / Closed Leads Archive
+- `/admin/leads/campaigns` — Campaigns Management (Active running & old campaigns, period filter, table list view, details modal, add old campaign form)
 - `/admin/employees/directory` — Employee Roster & Priorities
 - `/admin/financials/deals` — Closed Deals Ledger
 - `/admin/financials/expenses` — Expenses Ledger
@@ -286,3 +288,24 @@ See `files.md` for full tree.
   - In `src/app/actions/leads.ts` and `src/lib/demo/store.ts`: Enforced `effectiveStatus = "ASSIGNED"`, `acceptDeadlineAt = now + 10min`, `lastActivityAt = creationTime`, `distributionMethod = "MANUAL"`, `attemptedAssignees = [userId]`, `MANUALLY_ASSIGNED` event, and `NEW_LEAD_ASSIGNED` notifications for any non-terminal assigned lead.
   - In `src/app/admin/leads/new/page.tsx`: Synced assignee selection directly to `ASSIGNED` status.
 - **Validation**: `npm run typecheck` and `npm test` (31 tests) passed with 0 errors.
+
+### 2026-08-25 — Campaigns Option Under Lead Management & Lead Entry Campaign Selector
+- **Campaigns Navigation**: Added "Campaigns" subitem under Lead Management in `src/components/GlobalLayout.tsx` (`path: "/admin/leads/campaigns"`, icon: `Megaphone`).
+- **Campaigns Page (`/admin/leads/campaigns`)**:
+  - Period filtering (`Today`, `This week`, `This month`, `All time`) using `SelectPill` and `resolveRange`.
+  - Search input (by name, ID, platform, category) and status filter (`All`, `Active / Running`, `Completed / Old`, `Paused`, `Archived`).
+  - Metric summary cards (Total Campaigns, Period Leads, Deals Won, Total Revenue, Net Profit, Avg Conversion Rate).
+  - List view table displaying campaign metadata, timeline, period-filtered lead count, won deals, revenue, profit, and conversion rate.
+  - **Campaign Details Dossier Modal**: Comprehensive modal showing full campaign metadata, high-level metrics, and interactive table of all attributed leads with one-click `LeadDetailModal` inspection.
+  - **Add Old Campaign Modal**: Clean data entry form for historical marketing campaigns (name, platform, category, status, start/end dates, budget, historical aggregate leads count, historical revenue, and notes).
+- **Lead Entry Campaign Selector**:
+  - Added campaign dropdown selector (`CustomSelect`) to the Manual Lead Creation form on `/admin/leads/new` (`src/app/admin/leads/new/page.tsx`) to associate new/historical leads with running or archived campaigns.
+  - Updated `createLead` across `src/app/actions/leads.ts`, `src/lib/demo/store.ts`, and `src/lib/clientActions.ts` to persist `campaignId` and `campaignName` to both lead documents and closed deals.
+- **Hydration Warning Fix**:
+  - Wrapped `<th>` children inside `<tr>` in `AdminThead` (`src/components/ui/AdminTable.tsx`) ensuring standard-compliant HTML table nesting.
+- **Data Layer & Persistence**:
+  - Created `src/app/actions/campaigns.ts` with `createCampaign` Server Action (Admin protected).
+  - Created `src/hooks/useCampaigns.ts` with realtime Firestore listener + Demo store fallback and auto-discovery from `leads`.
+  - Updated `src/lib/demo/store.ts` with seeded campaigns and `createCampaign` in-memory mutation.
+  - Updated `src/lib/clientActions.ts` with `createCampaign` dispatcher.
+- **Validation**: `npm run typecheck` (0 errors) and `npm test` (31 tests passing).

@@ -11,6 +11,7 @@ import { addExpense as _addExpense } from '@/app/actions/expenses';
 import { addReceivable as _addReceivable } from '@/app/actions/receivables';
 import { addCommitteeRecord as _addCommitteeRecord, addInvestmentRecord as _addInvestmentRecord, addCapitalInvestmentRecord as _addCapitalInvestmentRecord, addPersonalExpense as _addPersonalExpense } from '@/app/actions/accounts';
 import { createEmployee as _createEmployee, updateEmployee as _updateEmployee, setEmployeePriority as _setEmployeePriority, disableEmployee as _disableEmployee, enableEmployee as _enableEmployee } from '@/app/actions/employees';
+import { createCampaign as _createCampaign, type CreateCampaignInput } from '@/app/actions/campaigns';
 import { markNotificationRead as _markNotificationRead, markAllNotificationsRead as _markAllNotificationsRead } from '@/app/actions/notifications';
 import { getMonitoringConfig as _getMonitoringConfig, setNoFollowUpHours as _setNoFollowUpHours, type MonitoringConfig } from '@/app/actions/config';
 import { DEFAULT_NO_FOLLOWUP_HOURS } from '@/lib/constants/monitoring';
@@ -47,6 +48,8 @@ export async function createLead(
     city?: string;
     status: LeadStatus;
     assignedUserId?: string | null;
+    campaignId?: string | null;
+    campaignName?: string | null;
     createdAt?: string;
     followUps?: Array<{ message: string; callMade: boolean; occurredAt: string }>;
     deal?: {
@@ -187,6 +190,14 @@ export async function getMonitoringConfig(token: string): Promise<ActionResult<M
 export async function setNoFollowUpHours(token: string, hours: number): Promise<ActionResult> {
   if (IS_DEMO) return { ok: false, error: 'Settings are read-only in demo mode.' };
   return _setNoFollowUpHours(token, hours);
+}
+
+export async function createCampaign(
+  token: string,
+  input: CreateCampaignInput
+): Promise<ActionResult<{ campaignId: string }>> {
+  if (IS_DEMO) return demo.createCampaign(input, actor().uid);
+  return _createCampaign(token, input);
 }
 
 /** Re-exported so existing client imports from '@/lib/clientActions' keep working. */

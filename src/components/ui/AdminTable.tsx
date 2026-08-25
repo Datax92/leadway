@@ -36,7 +36,9 @@ export function AdminTable({ children, minWidth }: { children: ReactNode; minWid
 export function AdminThead({ children }: { children: ReactNode }) {
   return (
     <thead className="border-b border-emerald-100 bg-emerald-50/60 font-semibold uppercase tracking-wider text-slate-600">
-      {children}
+      <tr>
+        {children}
+      </tr>
     </thead>
   );
 }

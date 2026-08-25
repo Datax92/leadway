@@ -294,6 +294,7 @@ since a task could in principle be delivered more than once (Cloud Tasks is at-l
 | `src/app/admin/leads/new/page.tsx` | `AdminNewLeadsPage` | 5-minute unassigned lead queue with countdown and manual assign modal |
 | `src/app/admin/leads/active/page.tsx` | `AdminActiveLeadsPage` | Real-time active leads pipeline with status badges and detail inspector |
 | `src/app/admin/leads/closed/page.tsx` | `AdminClosedLeadsPage` | Closed/Won and Closed/Lost lead archive with deal summaries |
+| `src/app/admin/leads/campaigns/page.tsx` | `CampaignsPage` | Real-time campaigns list view with date period filters, detail dossier, and historical campaign intake |
 | `src/app/admin/employees/directory/page.tsx` | `EmployeeDirectoryPage` | Employee roster, account creation, activation/deactivation, and deletion |
 | `src/app/admin/employees/priority/page.tsx` | `EmployeePriorityPage` | Priority ranking editor (1 to N) for 8-lead rotation distribution |
 | `src/app/admin/financials/deals/page.tsx` | `AdminDealsPage` | Closed deals financial ledger (Amount Received, Payable, Net Profit) |
@@ -330,6 +331,7 @@ since a task could in principle be delivered more than once (Cloud Tasks is at-l
 | File | Functions | Purpose |
 |------|-----------|---------|
 | `leads.ts` | `assignLead`, `acceptLead`, `reassignLeadManual`, `setLeadStatus`, `createManualLead` | Core lead lifecycle operations, assignments, status transitions |
+| `campaigns.ts` | `createCampaign` | Admin campaign creation and historical marketing archive records |
 | `employees.ts` | `createEmployee`, `setEmployeePriority`, `disableEmployee`, `enableEmployee`, `deleteEmployee` | Admin employee provisioning, priority ranking, account status |
 | `closedDeals.ts` | `closeDeal`, `getClosedDeals` | Immutable closed deal recording with automated profit calculation |
 | `expenses.ts` | `addExpense`, `getExpenses` | Company expense entry and historical querying |
@@ -364,6 +366,7 @@ since a task could in principle be delivered more than once (Cloud Tasks is at-l
 |------|----------------|---------|
 | `src/context/AuthContext.tsx` | `AuthProvider`, `useAuth` | Global authentication state, Firebase / Demo session manager, sign in/out |
 | `src/hooks/useLeads.ts` | `useLeads` | Real-time Firestore subscription for leads with role-based filtering |
+| `src/hooks/useCampaigns.ts` | `useCampaigns` | Real-time campaigns subscription, auto-discovery from leads, and date range metric rollups |
 | `src/hooks/useEmployees.ts` | `useEmployees` | Real-time employee roster, priorities, and status |
 | `src/hooks/useFinancials.ts` | `useFinancials`, `useMyDeals` | Aggregates closed deals, expenses, gross and net profit calculations |
 | `src/hooks/useIncomeSheet.ts` | `useIncomeSheet` | Real-time cash ledger combining revenue, office expenses, and personal draws |

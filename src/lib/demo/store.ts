@@ -6,6 +6,7 @@ import type { DealRecord, ExpenseRecord, AppNotification } from '@/hooks/useFina
 import type { EmployeeData } from '@/hooks/useEmployees';
 import type { ReceivableRecord } from '@/hooks/useReceivables';
 import type { AccountRecord } from '@/hooks/useAccounts';
+import type { CampaignRecord } from '@/hooks/useCampaigns';
 import type { LeadStatus } from '@/lib/leadStatus';
 
 /**
@@ -122,6 +123,7 @@ interface DemoState {
   investments: AccountRecord[];
   capitalInvestments: AccountRecord[];
   personalExpenses: AccountRecord[];
+  campaigns: CampaignRecord[];
 }
 
 function seed(): DemoState {
@@ -279,7 +281,82 @@ function seed(): DemoState {
     { id: 'pe2', title: 'Client dinner at Monal', amount: 24000, description: 'Client meeting dinner', addedByUid: 'demo-admin', addedByEmail: 'admin@crm.com', date: daysAgo(7) },
   ];
 
-  return { employees, leads, followUps, events, deals, expenses, notifications, receivables, committee, investments, capitalInvestments, personalExpenses };
+  const campaigns: CampaignRecord[] = [
+    {
+      id: '23851',
+      name: 'DHA Phase 6 — Plot Enquiry',
+      externalId: '23851',
+      platform: 'Meta Ads',
+      category: 'Real Estate / Plots',
+      status: 'ACTIVE',
+      startDate: daysAgo(30),
+      endDate: null,
+      budget: 150000,
+      description: 'Facebook and Instagram lead gen campaign targeting DHA Phase 6 residential plots.',
+      notes: 'High conversion rate from Lahore and Rawalpindi investors.',
+      historicalLeadsCount: 0,
+      historicalRevenue: 0,
+      addedByUid: 'demo-admin',
+      addedByEmail: 'admin@crm.com',
+      createdAt: daysAgo(30),
+    },
+    {
+      id: '23852',
+      name: 'Bahria Town — Apartments',
+      externalId: '23852',
+      platform: 'Meta Ads',
+      category: 'Real Estate / Apartments',
+      status: 'ACTIVE',
+      startDate: daysAgo(20),
+      endDate: null,
+      budget: 120000,
+      description: 'Luxury 2-bed and 3-bed apartment promotion in Bahria Town.',
+      notes: 'Targeting Karachi and Multan buyers.',
+      historicalLeadsCount: 0,
+      historicalRevenue: 0,
+      addedByUid: 'demo-admin',
+      addedByEmail: 'admin@crm.com',
+      createdAt: daysAgo(20),
+    },
+    {
+      id: '23853',
+      name: 'Gulberg — Commercial Floors',
+      externalId: '23853',
+      platform: 'Meta Ads',
+      category: 'Commercial Real Estate',
+      status: 'ACTIVE',
+      startDate: daysAgo(15),
+      endDate: null,
+      budget: 200000,
+      description: 'High-end commercial floors and retail spaces in Gulberg III.',
+      notes: 'Corporate clients and high net-worth investors.',
+      historicalLeadsCount: 0,
+      historicalRevenue: 0,
+      addedByUid: 'demo-admin',
+      addedByEmail: 'admin@crm.com',
+      createdAt: daysAgo(15),
+    },
+    {
+      id: 'old_camp_2025_q4',
+      name: 'Q4 2025 Prime Housing Expo & Outdoor',
+      externalId: 'EXPO-2025-Q4',
+      platform: 'Print / Outdoor',
+      category: 'Expo & Billboards',
+      status: 'COMPLETED',
+      startDate: daysAgo(90),
+      endDate: daysAgo(45),
+      budget: 350000,
+      description: 'Major hoarding billboards on Main Boulevard and stall at Lahore Expo Center.',
+      notes: 'Generated 42 historical leads and 3 closed commercial deals.',
+      historicalLeadsCount: 42,
+      historicalRevenue: 8500000,
+      addedByUid: 'demo-admin',
+      addedByEmail: 'admin@crm.com',
+      createdAt: daysAgo(90),
+    },
+  ];
+
+  return { employees, leads, followUps, events, deals, expenses, notifications, receivables, committee, investments, capitalInvestments, personalExpenses, campaigns };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -638,6 +715,8 @@ export const demo = {
       city?: string;
       status: LeadStatus;
       assignedUserId?: string | null;
+      campaignId?: string | null;
+      campaignName?: string | null;
       createdAt?: string;
       followUps?: Array<{ message: string; callMade: boolean; occurredAt: string }>;
       deal?: {
@@ -659,6 +738,9 @@ export const demo = {
     const isTerminalStatus = input.status === "CLOSED_WON" || input.status === "CLOSED_LOST" || input.status === "NOT_INTERESTED";
     const effectiveStatus: LeadStatus = input.assignedUserId && !isTerminalStatus ? "ASSIGNED" : input.status;
 
+    const campaignId = input.campaignId?.trim() || null;
+    const campaignName = input.campaignName?.trim() || null;
+
     state.leads = [
       {
         id,
@@ -667,7 +749,9 @@ export const demo = {
         email: input.email?.trim() || null,
         city: input.city?.trim() || null,
         status: effectiveStatus,
-        source: 'MANUAL_ENTRY',
+        source: campaignId ? 'CAMPAIGN_IMPORT' : 'MANUAL_ENTRY',
+        campaignId,
+        campaignName,
         assignedUserId: input.assignedUserId || null,
         attemptedAssignees: input.assignedUserId ? [input.assignedUserId] : [],
         createdAt: creationTime,
@@ -683,7 +767,7 @@ export const demo = {
       ...state.leads,
     ];
 
-    addEvent(id, 'MANUALLY_CREATED', actorUid, { status: effectiveStatus, assignedTo: input.assignedUserId || null });
+    addEvent(id, 'MANUALLY_CREATED', actorUid, { status: effectiveStatus, assignedTo: input.assignedUserId || null, campaignName });
     if (input.assignedUserId) {
       addEvent(id, 'MANUALLY_ASSIGNED', actorUid, { assignedTo: input.assignedUserId });
     }
@@ -742,8 +826,8 @@ export const demo = {
           amountReceived: input.deal.amountReceived,
           payableAmount: input.deal.payableAmount,
           profit,
-          campaignId: null,
-          campaignName: null,
+          campaignId,
+          campaignName,
           dealDate: dDate,
           enteredAt: creationTime,
         },
@@ -754,5 +838,48 @@ export const demo = {
 
     emit();
     return ok({ leadId: id });
+  },
+
+  createCampaign: (
+    input: {
+      name: string;
+      externalId?: string;
+      platform?: string;
+      category?: string;
+      status: 'ACTIVE' | 'COMPLETED' | 'PAUSED' | 'ARCHIVED';
+      startDate?: string;
+      endDate?: string;
+      budget?: number;
+      description?: string;
+      notes?: string;
+      historicalLeadsCount?: number;
+      historicalRevenue?: number;
+    },
+    actorUid = 'demo-admin'
+  ) => {
+    const id = nextId('camp');
+    const start = input.startDate ? ts(new Date(input.startDate)) : null;
+    const end = input.endDate ? ts(new Date(input.endDate)) : null;
+    const camp: CampaignRecord = {
+      id,
+      name: input.name.trim(),
+      externalId: input.externalId?.trim() || null,
+      platform: input.platform?.trim() || 'Meta Ads',
+      category: input.category?.trim() || null,
+      status: input.status || 'COMPLETED',
+      startDate: start,
+      endDate: end,
+      budget: Number(input.budget) || 0,
+      description: input.description?.trim() || null,
+      notes: input.notes?.trim() || null,
+      historicalLeadsCount: Number(input.historicalLeadsCount) || 0,
+      historicalRevenue: Number(input.historicalRevenue) || 0,
+      addedByUid: actorUid,
+      addedByEmail: 'admin@crm.com',
+      createdAt: now(),
+    };
+    state.campaigns = [camp, ...(state.campaigns || [])];
+    emit();
+    return ok({ campaignId: id });
   },
 };

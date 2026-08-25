@@ -8,7 +8,7 @@ import {
   Settings, ChevronsLeft, ChevronsRight,
   ListChecks, PlusCircle, CheckCircle2, IdCard, SlidersHorizontal,
   Handshake, Receipt, FileBarChart, Users2, Building2, TrendingUp,
-  PiggyBank, ReceiptText, Wallet2, Clock, BarChart3
+  PiggyBank, ReceiptText, Wallet2, Clock, BarChart3, Megaphone
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { NotificationsPanel } from "./NotificationsPanel";
@@ -58,7 +58,8 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
         subItems: [
           { title: "Active Leads", path: "/admin/leads/active", icon: ListChecks },
           { title: "New Leads", path: "/admin/leads/new", icon: PlusCircle },
-          { title: "Closed Leads", path: "/admin/leads/closed", icon: CheckCircle2 }
+          { title: "Closed Leads", path: "/admin/leads/closed", icon: CheckCircle2 },
+          { title: "Campaigns", path: "/admin/leads/campaigns", icon: Megaphone }
         ]
       },
       {
