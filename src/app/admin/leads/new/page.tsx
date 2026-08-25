@@ -227,8 +227,10 @@ export default function NewLeadsPage() {
       } else {
         setFormError(res.error || "Failed to create lead.");
       }
-    } catch {
-      setFormError("A network error occurred while creating the lead.");
+    } catch (err: unknown) {
+      console.error("[createLead error]", err);
+      const msg = err instanceof Error ? err.message : String(err);
+      setFormError(msg && !msg.includes("500") ? msg : "Server error (500): Firebase credentials or admin permissions not configured on server.");
     } finally {
       setBusy(false);
     }
