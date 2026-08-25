@@ -227,10 +227,8 @@ export default function NewLeadsPage() {
       } else {
         setFormError(res.error || "Failed to create lead.");
       }
-    } catch (err: unknown) {
-      console.error("[createLead error]", err);
-      const msg = err instanceof Error ? err.message : String(err);
-      setFormError(msg && !msg.includes("500") ? msg : "Server error (500): Firebase credentials or admin permissions not configured on server.");
+    } catch {
+      setFormError("A network error occurred while creating the lead.");
     } finally {
       setBusy(false);
     }
@@ -523,263 +521,263 @@ export default function NewLeadsPage() {
               </div>
             </div>
 
-          <div className="border-t border-slate-100" />
+            <div className="border-t border-slate-100" />
 
-          {/* Section: Historical Follow-ups */}
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 text-slate-700">
-              <History size={15} className="text-emerald-600" />
-              <h3 className="text-sm font-bold">History</h3>
-              {followUps.length > 0 && (
-                <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                  {followUps.length}
-                </span>
-              )}
-            </div>
-
+            {/* Section: Historical Follow-ups */}
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-slate-500">Record of prior calls or notes, backdated with the lead.</p>
-                <button
-                  type="button"
-                  onClick={() => setFollowUps([
-                    ...followUps,
-                    { message: "", callMade: true, occurredAt: newCreatedAt || new Date().toISOString().slice(0, 16) },
-                  ])}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200/60 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
-                  disabled={busy}
-                >
-                  <Plus size={13} />
-                  <span>Add Note</span>
-                </button>
+              <div className="flex items-center gap-2 text-slate-700">
+                <History size={15} className="text-emerald-600" />
+                <h3 className="text-sm font-bold">History</h3>
+                {followUps.length > 0 && (
+                  <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                    {followUps.length}
+                  </span>
+                )}
               </div>
 
-              {followUps.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 py-8 text-center">
-                  <History size={20} className="mx-auto mb-2 text-slate-300" />
-                  <p className="text-xs text-slate-400">No historical follow-up notes added yet.</p>
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-slate-500">Record of prior calls or notes, backdated with the lead.</p>
+                  <button
+                    type="button"
+                    onClick={() => setFollowUps([
+                      ...followUps,
+                      { message: "", callMade: true, occurredAt: newCreatedAt || new Date().toISOString().slice(0, 16) },
+                    ])}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200/60 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
+                    disabled={busy}
+                  >
+                    <Plus size={13} />
+                    <span>Add Note</span>
+                  </button>
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  {followUps.map((fu, idx) => (
-                    <div key={idx} className="group relative space-y-3 rounded-xl border border-slate-200/90 bg-slate-50/80 p-4 transition-all hover:bg-slate-50">
-                      <button
-                        type="button"
-                        onClick={() => setFollowUps(followUps.filter((_, i) => i !== idx))}
-                        className="absolute right-3 top-3 rounded-lg p-1 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-500"
-                        title="Remove Note"
-                      >
-                        <Trash2 size={15} />
-                      </button>
 
-                      <div className="grid grid-cols-1 gap-3 pr-8 sm:grid-cols-2">
+                {followUps.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 py-8 text-center">
+                    <History size={20} className="mx-auto mb-2 text-slate-300" />
+                    <p className="text-xs text-slate-400">No historical follow-up notes added yet.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {followUps.map((fu, idx) => (
+                      <div key={idx} className="group relative space-y-3 rounded-xl border border-slate-200/90 bg-slate-50/80 p-4 transition-all hover:bg-slate-50">
+                        <button
+                          type="button"
+                          onClick={() => setFollowUps(followUps.filter((_, i) => i !== idx))}
+                          className="absolute right-3 top-3 rounded-lg p-1 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-500"
+                          title="Remove Note"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+
+                        <div className="grid grid-cols-1 gap-3 pr-8 sm:grid-cols-2">
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-semibold text-slate-600">Timestamp</label>
+                            <DateTimePicker
+                              value={fu.occurredAt}
+                              onChange={(val) => {
+                                const n = [...followUps];
+                                n[idx].occurredAt = val;
+                                setFollowUps(n);
+                              }}
+                              disabled={busy}
+                              required
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-semibold text-slate-600">Activity Type</label>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const n = [...followUps];
+                                  n[idx].callMade = true;
+                                  setFollowUps(n);
+                                }}
+                                className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${fu.callMade
+                                  ? "border-emerald-500 bg-emerald-500 text-white shadow-xs"
+                                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                                  }`}
+                              >
+                                <PhoneCall size={13} />
+                                <span>Phone Call</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const n = [...followUps];
+                                  n[idx].callMade = false;
+                                  setFollowUps(n);
+                                }}
+                                className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${!fu.callMade
+                                  ? "border-emerald-500 bg-emerald-500 text-white shadow-xs"
+                                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                                  }`}
+                              >
+                                <FileText size={13} />
+                                <span>Message Note</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
                         <div className="space-y-1">
-                          <label className="block text-[11px] font-semibold text-slate-600">Timestamp</label>
-                          <DateTimePicker
-                            value={fu.occurredAt}
-                            onChange={(val) => {
+                          <label className="block text-[11px] font-semibold text-slate-600">
+                            Discussion Notes <span className="text-rose-500">*</span>
+                          </label>
+                          <textarea
+                            required
+                            value={fu.message}
+                            onChange={(e) => {
                               const n = [...followUps];
-                              n[idx].occurredAt = val;
+                              n[idx].message = e.target.value;
                               setFollowUps(n);
                             }}
                             disabled={busy}
-                            required
+                            rows={2}
+                            placeholder="Log client feedback, requirements, or discussion outcomes..."
+                            className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-normal text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10"
                           />
                         </div>
-
-                        <div className="space-y-1">
-                          <label className="block text-[11px] font-semibold text-slate-600">Activity Type</label>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const n = [...followUps];
-                                n[idx].callMade = true;
-                                setFollowUps(n);
-                              }}
-                              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${fu.callMade
-                                ? "border-emerald-500 bg-emerald-500 text-white shadow-xs"
-                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-                                }`}
-                            >
-                              <PhoneCall size={13} />
-                              <span>Phone Call</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const n = [...followUps];
-                                n[idx].callMade = false;
-                                setFollowUps(n);
-                              }}
-                              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${!fu.callMade
-                                ? "border-emerald-500 bg-emerald-500 text-white shadow-xs"
-                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-                                }`}
-                            >
-                              <FileText size={13} />
-                              <span>Message Note</span>
-                            </button>
-                          </div>
-                        </div>
                       </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
 
-                      <div className="space-y-1">
-                        <label className="block text-[11px] font-semibold text-slate-600">
-                          Discussion Notes <span className="text-rose-500">*</span>
-                        </label>
-                        <textarea
+            {/* Section: Deal Settlement (only when status is Closed Won) */}
+            {newStatus === "CLOSED_WON" && (
+              <>
+                <div className="border-t border-slate-100" />
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 text-slate-700">
+                    <HandCoins size={15} className="text-emerald-600" />
+                    <h3 className="text-sm font-bold">Deal</h3>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Service / Package Description <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={dealDesc}
+                      onChange={(e) => setDealDesc(e.target.value)}
+                      disabled={busy}
+                      placeholder="e.g. 5 Marla Executive Plot Booking"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Amount Received (Rs) <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-700">Rs</span>
+                        <input
+                          type="number"
                           required
-                          value={fu.message}
-                          onChange={(e) => {
-                            const n = [...followUps];
-                            n[idx].message = e.target.value;
-                            setFollowUps(n);
-                          }}
+                          min="0"
+                          value={dealReceived}
+                          onChange={(e) => setDealReceived(e.target.value)}
                           disabled={busy}
-                          rows={2}
-                          placeholder="Log client feedback, requirements, or discussion outcomes..."
-                          className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-normal text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10"
+                          placeholder="0"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 pl-9 pr-3.5 text-sm font-bold text-slate-800 outline-none transition-all focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
                         />
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
 
-          {/* Section: Deal Settlement (only when status is Closed Won) */}
-          {newStatus === "CLOSED_WON" && (
-            <>
-              <div className="border-t border-slate-100" />
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 text-slate-700">
-                  <HandCoins size={15} className="text-emerald-600" />
-                  <h3 className="text-sm font-bold">Deal</h3>
-                </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-slate-700">Payable Amount (Rs)</label>
+                      <div className="relative">
+                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-700">Rs</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={dealPayable}
+                          onChange={(e) => setDealPayable(e.target.value)}
+                          disabled={busy}
+                          placeholder="0"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 pl-9 pr-3.5 text-sm font-bold text-slate-800 outline-none transition-all focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
+                        />
+                      </div>
+                    </div>
+                  </div>
 
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Service / Package Description <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={dealDesc}
-                    onChange={(e) => setDealDesc(e.target.value)}
-                    disabled={busy}
-                    placeholder="e.g. 5 Marla Executive Plot Booking"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Amount Received (Rs) <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-700">Rs</span>
-                      <input
-                        type="number"
-                        required
-                        min="0"
-                        value={dealReceived}
-                        onChange={(e) => setDealReceived(e.target.value)}
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-slate-700">Payment Method</label>
+                      <CustomSelect
+                        value={dealMethod}
+                        onChange={(val) => setDealMethod(val)}
+                        options={paymentMethodOptions}
                         disabled={busy}
-                        placeholder="0"
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 pl-9 pr-3.5 text-sm font-bold text-slate-800 outline-none transition-all focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-slate-700">Settlement Date</label>
+                      <DateTimePicker
+                        mode="date"
+                        value={dealDate}
+                        onChange={(val) => setDealDate(val)}
+                        disabled={busy}
+                        placeholder="Select settlement date..."
                       />
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-slate-700">Payable Amount (Rs)</label>
-                    <div className="relative">
-                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-700">Rs</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={dealPayable}
-                        onChange={(e) => setDealPayable(e.target.value)}
-                        disabled={busy}
-                        placeholder="0"
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 pl-9 pr-3.5 text-sm font-bold text-slate-800 outline-none transition-all focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-slate-700">Payment Method</label>
-                    <CustomSelect
-                      value={dealMethod}
-                      onChange={(val) => setDealMethod(val)}
-                      options={paymentMethodOptions}
+                    <label className="block text-xs font-semibold text-slate-700">Additional Settlement Notes</label>
+                    <input
+                      type="text"
+                      value={dealNotes}
+                      onChange={(e) => setDealNotes(e.target.value)}
                       disabled={busy}
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-slate-700">Settlement Date</label>
-                    <DateTimePicker
-                      mode="date"
-                      value={dealDate}
-                      onChange={(val) => setDealDate(val)}
-                      disabled={busy}
-                      placeholder="Select settlement date..."
+                      placeholder="Optional voucher or settlement reference..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-medium text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
                     />
                   </div>
                 </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Additional Settlement Notes</label>
-                  <input
-                    type="text"
-                    value={dealNotes}
-                    onChange={(e) => setDealNotes(e.target.value)}
-                    disabled={busy}
-                    placeholder="Optional voucher or settlement reference..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-medium text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
-                  />
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Sticky footer */}
-        <div className="sticky bottom-0 z-10 flex items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-5 py-4 backdrop-blur sm:px-7">
-          <button
-            type="button"
-            onClick={() => !busy && setIsAddingLead(false)}
-            disabled={busy}
-            className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={busy}
-            className="flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-tr from-emerald-600 to-emerald-500 px-6 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-500/20 transition-all hover:from-emerald-700 hover:to-emerald-600 focus:ring-4 focus:ring-emerald-500/20 disabled:opacity-50"
-          >
-            {busy ? (
-              <>
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                <span>Importing...</span>
-              </>
-            ) : (
-              <>
-                <Sparkles size={14} />
-                <span>Import Lead to Pipeline</span>
               </>
             )}
-          </button>
-        </div>
-      </form>
-    </Modal>
+          </div>
+
+          {/* Sticky footer */}
+          <div className="sticky bottom-0 z-10 flex items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-5 py-4 backdrop-blur sm:px-7">
+            <button
+              type="button"
+              onClick={() => !busy && setIsAddingLead(false)}
+              disabled={busy}
+              className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-tr from-emerald-600 to-emerald-500 px-6 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-500/20 transition-all hover:from-emerald-700 hover:to-emerald-600 focus:ring-4 focus:ring-emerald-500/20 disabled:opacity-50"
+            >
+              {busy ? (
+                <>
+                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  <span>Importing...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles size={14} />
+                  <span>Import Lead to Pipeline</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
