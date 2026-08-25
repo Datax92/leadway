@@ -502,10 +502,14 @@ export default function NewLeadsPage() {
                     value={newAssignee}
                     onChange={(val) => {
                       setNewAssignee(val);
-                      if (val && newStatus === "NEW") {
-                        setNewStatus("ASSIGNED");
-                      } else if (!val && newStatus === "ASSIGNED") {
-                        setNewStatus("NEW");
+                      if (val) {
+                        if (newStatus !== "CLOSED_WON" && newStatus !== "CLOSED_LOST" && newStatus !== "NOT_INTERESTED") {
+                          setNewStatus("ASSIGNED");
+                        }
+                      } else {
+                        if (newStatus === "ASSIGNED") {
+                          setNewStatus("NEW");
+                        }
                       }
                     }}
                     options={employeeOptions}

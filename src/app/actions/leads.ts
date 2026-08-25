@@ -307,10 +307,10 @@ export async function createLead(
 ): Promise<ActionResult<{ leadId: string }>> {
   return runAction("createLead", async () => {
     const admin = await requireAdmin(token);
-
     const name = input.name.trim();
     if (!name) throw new UserFacingError("Enter the lead's name.");
-    const effectiveStatus: LeadStatus = input.assignedUserId && input.status === "NEW" ? "ASSIGNED" : input.status;
+    const isTerminalStatus = input.status === "CLOSED_WON" || input.status === "CLOSED_LOST" || input.status === "NOT_INTERESTED";
+    const effectiveStatus: LeadStatus = input.assignedUserId && !isTerminalStatus ? "ASSIGNED" : input.status;
     let employeeEmail: string | null = null;
 
     // Validate assignee if provided
@@ -347,6 +347,7 @@ export async function createLead(
         formId: null,
         pageId: null,
         createdAt: creationTime,
+        lastActivityAt: creationTime,
         metaCreatedTime: null,
         ...(input.assignedUserId ? {
           assignedAt: creationTime,
@@ -368,6 +369,15 @@ export async function createLead(
           status: effectiveStatus
         },
       });
+
+      if (input.assignedUserId) {
+        t.create(leadRef.collection("events").doc(), {
+          type: "MANUALLY_ASSIGNED",
+          actorUid: admin.uid,
+          at: creationTime,
+          meta: { assignedTo: input.assignedUserId, assigneeEmail: employeeEmail },
+        });
+      }
 
       if (input.assignedUserId && effectiveStatus === "ASSIGNED") {
         t.create(adminDb.collection('notifications').doc(), {

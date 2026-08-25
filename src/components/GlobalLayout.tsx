@@ -347,7 +347,9 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
 
         {/* Page Content */}
         <main className="flex-1 overflow-y-auto relative z-10 p-6 md:p-8 custom-scrollbar">
-          {children}
+          <div key={pathname} className="animate-page-transition min-h-full">
+            {children}
+          </div>
         </main>
       </div>
     </div>

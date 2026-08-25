@@ -656,7 +656,8 @@ export const demo = {
     const id = nextId('lead');
     const creationTime = input.createdAt ? ts(new Date(input.createdAt)) : now();
 
-    const effectiveStatus: LeadStatus = input.assignedUserId && input.status === "NEW" ? "ASSIGNED" : input.status;
+    const isTerminalStatus = input.status === "CLOSED_WON" || input.status === "CLOSED_LOST" || input.status === "NOT_INTERESTED";
+    const effectiveStatus: LeadStatus = input.assignedUserId && !isTerminalStatus ? "ASSIGNED" : input.status;
 
     state.leads = [
       {
@@ -670,6 +671,7 @@ export const demo = {
         assignedUserId: input.assignedUserId || null,
         attemptedAssignees: input.assignedUserId ? [input.assignedUserId] : [],
         createdAt: creationTime,
+        lastActivityAt: creationTime,
         ...(input.assignedUserId ? {
           assignedAt: creationTime,
           distributionMethod: 'MANUAL',
@@ -682,6 +684,9 @@ export const demo = {
     ];
 
     addEvent(id, 'MANUALLY_CREATED', actorUid, { status: effectiveStatus, assignedTo: input.assignedUserId || null });
+    if (input.assignedUserId) {
+      addEvent(id, 'MANUALLY_ASSIGNED', actorUid, { assignedTo: input.assignedUserId });
+    }
 
     if (input.assignedUserId && effectiveStatus === 'ASSIGNED') {
       state.notifications = [

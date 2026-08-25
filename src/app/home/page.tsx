@@ -357,7 +357,7 @@ export default function HomePage() {
           >
             {/* Ambient Luminous Corner Glow */}
             <div className={`absolute -top-10 -right-10 w-36 h-36 rounded-full blur-3xl opacity-35 group-hover:opacity-70 group-hover:scale-125 transition-all duration-500 pointer-events-none ${stat.glowClass}`} />
-            
+
             {/* Top Row: Label & Floating Icon */}
             <div className="flex items-start justify-between z-10 mb-2">
               <div>

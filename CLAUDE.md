@@ -276,7 +276,13 @@ See `files.md` for full tree.
   - Integrated `CustomSelect` into the Pipeline Stage selector.
 - **Validation**: `npm run typecheck` passed with 0 errors.
 
-### 2026-08-25 — EmployeePerformanceModal Redesign & Viewport Centering
-- **Portal & Scroll Lock**: Rendered `EmployeePerformanceModal` in `src/app/admin/employees/directory/page.tsx` via `createPortal(..., document.body)` with background scroll locking and fixed encoding of separator characters.
-- **Metric Cards & Layout**: Redesigned modal with 6 clean stat cards (Leads Handled, Acceptance Rate, Win Rate, Missed Leads, Won/Lost, Profit Generated), modern employee avatar, and styled table tabs.
 - **Validation**: `npm run typecheck` passed with 0 errors.
+
+- **Validation**: `npm run typecheck` passed with 0 errors.
+
+### 2026-08-25 — Direct Lead Creation Assignment & Review Timer Fix
+- **Root Cause**: When a lead was created with an assignee from the import form, if `status` was not explicitly `"NEW"`, `effectiveStatus` remained non-`ASSIGNED` and `acceptDeadlineAt` was omitted. Because the employee dashboard filter strictly checks `status === "ASSIGNED"`, and `active/page.tsx` filters out non-accepted/new statuses, newly created leads were invisible to the employee until an admin manually clicked "Reassign".
+- **Fix**:
+  - In `src/app/actions/leads.ts` and `src/lib/demo/store.ts`: Enforced `effectiveStatus = "ASSIGNED"`, `acceptDeadlineAt = now + 10min`, `lastActivityAt = creationTime`, `distributionMethod = "MANUAL"`, `attemptedAssignees = [userId]`, `MANUALLY_ASSIGNED` event, and `NEW_LEAD_ASSIGNED` notifications for any non-terminal assigned lead.
+  - In `src/app/admin/leads/new/page.tsx`: Synced assignee selection directly to `ASSIGNED` status.
+- **Validation**: `npm run typecheck` and `npm test` (31 tests) passed with 0 errors.

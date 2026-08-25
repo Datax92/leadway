@@ -307,6 +307,22 @@ select {
   animation: modal-pop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes page-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.996);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-page-transition {
+  animation: page-enter 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity, transform;
+}
+
 
 /* Utility for active nav tab */
 .nav-tab-active {
