@@ -1,0 +1,282 @@
+# CRM — Agent Context
+
+Lead Management & CRM for Meta Ads intake, fair employee distribution, immutable follow-ups, and financial reporting. Admin + Employee roles.
+
+## Docs (read before building)
+
+| File | Purpose |
+|------|---------|
+| `PRD.md` | Product requirements, roles, business rules (BR-1–BR-22), functional reqs |
+| `architecture.md` | Tech stack, Firestore model, assignment/accept timers, security |
+| `docs/implementation-notes.md` | **Shipped vs planned** — Server Actions + cron sweep instead of Cloud Functions/Tasks |
+| `docs/deployment-runbook.md` | Deploy steps |
+| `docs/integrations/whatsapp-placeholder.md` | WhatsApp API seam (Phase 1 = click-to-chat) |
+
+## Stack
+
+- **Frontend:** Next.js App Router on Vercel (`src/app/`)
+- **Backend:** Firebase (Auth, Firestore, Storage) — privileged writes via Server Actions (`src/app/actions/`)
+- **Timers:** Deadline timestamps + `/api/cron/process-deadlines` (not in-memory `setTimeout`)
+- **Meta intake:** `/api/webhooks/meta`
+
+## Key business rules (do not deviate without sign-off)
+
+- New leads → Admin **5-min** manual assign window → auto-distribution (priority + **8-lead rotation**)
+- Assigned employee → **10-min** accept window → reassign + red flag on miss
+- Follow-ups are append-only (no edit/delete)
+
+## Lead Distribution & Acceptance Workflow
+
+- **5-minute Admin Window**: New leads sit in the Admin Dashboard for exactly 5 minutes allowing for manual assignment.
+- **Auto-Distribution**: If unassigned after 5 minutes, the system auto-assigns the lead to active employees using Priority sorting (Priority 1 -> 3) and an **8-lead rotation logic** (after 8 consecutive leads, the next employee is selected).
+- **10-minute Acceptance Window**: The assigned employee has 10 minutes to click "Accept". If they fail to accept, the lead is immediately reassigned to the next highest-priority active employee.
+- **Red Flags**: If an employee misses the 10-minute window, the system records a `missedLeadsCount` increment and sends a detailed `RED_FLAG` notification with the lead and employee details to the admin.
+- **Manual Reassignment Rules**: Admins can manually reassign leads at any time via the Admin dashboard, provided the lead is not in a Closed status ("Closed Won", "Closed Lost", "Not Interested"). Closed leads cannot be reassigned.
+- Follow-ups are append-only (no edit/delete)
+- Employees see only their own leads (enforced in rules + server actions)
+- Profit = received − payable; net profit = gross − expenses
+- Login requires credentials and role selection; routes to `/home` before redirecting to specific dashboard based on auth. Unauthorized access to `/home` redirects to login.
+- Use `/admin` and `/employee` structures with isolated pages based on categories and subcategories in the sidebar (e.g. `/admin/leads/all`).
+- Refactored monolithic dashboard pages into dedicated isolated components for distinct features (Lead Management, Employee Hub, Financials, Performance).
+- Global layout wrapper handles primary navigation, user profile, and notifications.
+
+## Design system (2026-08-21)
+
+Tokens live in `src/app/globals.css` (`:root` + `@theme inline` for Tailwind v4).
+
+### Color Palette (Light SaaS Theme)
+
+| Token | Theme Value | Usage |
+|-------|-------------|-------|
+| `--color-background` | Slate 50 `#F8FAFC` | Page background |
+| `--color-surface` | White `#FFFFFF` | Cards, headers, surfaces, inputs |
+| `--color-primary` | Indigo 600 `#4F46E5` | Active tab underline, primary buttons, focus rings |
+| `--color-success` | Emerald 500 `#10B981` | Profit, closed-won |
+| `--color-critical` | Red 500 `#EF4444` | Loss, closed-lost, red flags, sign out |
+| `--color-text-primary` | Slate 900 `#0F172A` | Primary text on surfaces |
+| `--color-text-secondary` | Slate 500 `#64748B` | Secondary text, labels, hints |
+
+*Note: All legacy color mappings (`--color-warm-bone`, `--color-ink-navy`, `--color-gold`, etc.) have been fully removed from the project in favor of native Tailwind utility classes (e.g., `bg-white`, `text-slate-900`, `text-indigo-600`).*
+
+### Hard UI rules
+
+1. **Logo text**: "CRM Admin" / "My workspace" must not wrap to two lines above 360px width. Icon-only display below 480px.
+2. **Nav tabs**: Must use `overflow-x: auto` with visible scrollbar affordance below 900px width. Never cut off or overlap other elements.
+3. **Text contrast**: Any text on dark backgrounds MUST use Slate 50 (`#F8FAFC`) or light gray (`#94A3B8`) minimum for 4.5:1 contrast ratio.
+4. **Visibility**: Nothing may render with 0 opacity or a color identical to its background.
+5. **Grid layouts**: KPI cards: 1 / 2 / 5 columns. Lead cards: 1 / 2 / 3 columns (`sm` / `lg` breakpoints).
+6. **Modals**: Text contrast rules applied for labels (`text-slate-700`) and inputs.
+7. **Tables**: Strict fluid width (`w-full`) to prevent horizontal scroll overflow on desktop.
+8. **Sidebar**: Implemented custom subtle vertical scroll (`overflow-y-auto`).
+
+### Component structure
+
+- **Global Layout**: `GlobalLayout` (`src/components/GlobalLayout.tsx`) — top header, left sidebar navigation, user profile, notifications. Shared across Admin and Employee routes.
+- **Logo**: Text hidden below 480px.
+- **Floating Labels**: All search and filter inputs use a clean white background with floating labels.
+
+## UI structure
+
+### Global Sidebar Layout — `src/components/GlobalLayout.tsx`
+
+Sidebar (Left) for navigation uses an accordion dropdown style for categories (Lead Management, Financials, etc.). Header (Top) for Search, Notifications, Profile dropdown.
+
+### Filter bar + KPI cards
+
+Admin: search above pills until `lg`; 5 KPIs from `useFinancials`. Employee: Status + Period same visual pattern.
+
+### Lead cards — `src/components/LeadCard.tsx`
+
+- Fields/actions unchanged; status badges for all 12 `LeadStatus` values
+- Section headings via admin `LeadSection`: **`text-ink-navy`**
+
+### Admin data tables — `src/components/ui/AdminTable.tsx`
+
+Shared primitives: `TablePanel` (contained `overflow-x-auto`, gold scrollbar), `AdminTable` (`table-fixed`), `AdminTd`/`AdminTh`, `EmployeeStatusBadge` (blue/amber), `TabSectionHeading`.
+
+Four restyled tables in `admin/page.tsx` (columns/data/sort unchanged):
+- **Deal entries** — closedDeals fields per architecture §4.5
+- **Employees** — priority, handled/missed/closed, profit, ACTIVE/DISABLED badge
+- **Expenses** — title, category, amount, description, date
+- **Reports** — employee performance + campaign performance
+
+**Table color rules:** profit ≥0 → `text-profit-green`; missed >0 / expense amounts → `text-alert-red`; counts/revenue/default → `text-ink-navy`. No emerald/indigo over-coloring.
+
+**Mobile:** `max-w-full` scroll container per table — page never scrolls horizontally. Numeric cols right-aligned + `tabular-nums`.
+
+### Pages (Isolated Routes)
+
+- `/home` — Splash screen with entrance animations and quick access cards.
+- `/admin/leads/all` — Global Pipeline
+- `/admin/leads/pending` — Pending Leads
+- `/admin/employees/directory` — Employee Roster & Priorities
+- `/admin/financials/deals` — Closed Deals Ledger
+- `/admin/financials/expenses` — Expenses Ledger
+- `/admin/financials/reports` — Performance Reports
+- `/admin/accounts/*` — Accounts module (Committee, Investment, Capital Investments, Receivables, Personal Expense)
+- `/admin/accounts/income-sheet` — Income Sheet Dashboard (Ledger aggregation of all revenue and expenses)
+- `/employee/workspace/leads` — My Pipeline
+- `/employee/performance/stats` — My Deals & Stats
+
+## Repo map
+
+See `files.md` for full tree.
+
+## Session log
+
+### 2026-08-20 — Pre-redesign audit (no code changes)
+
+- Read `PRD.md`, `architecture.md`, `CLAUDE.md`; audited admin/employee pages; created `files.md`
+
+### 2026-08-20 — Shared AppShell + design system
+
+- Extracted duplicate headers into `AppShell`; nav scroll <900px; logo icon-only <480px
+- Tokens + NotificationsPanel contrast; employee Deals stub fix
+- Widths: 375 / 768 / 1280 — no nav overlap
+
+### 2026-08-20 — Filter bar + KPI visual redesign
+
+- No logic changes to filters/totals (architecture §4.5)
+- Fixed `text-muted` on bone; KPI grid `1 → 2 → 5`
+- Widths: 375 / 768 / 1280 — no filter/search overlap
+
+### 2026-08-20 — Lead cards + section headings + timer states
+
+- Consulted PRD BR-4/5/6/7 (5-min assign, 8-lead rotation, 10-min accept)
+- **Found:** `LeadSection` used `text-white` on warm-bone — titles invisible, only count badge visible. **Fixed:** `text-ink-navy` + `text-slate` subtitle; verified headings render
+- **Timer:** gold pill when `fractionRemaining ≥ 0.5`; alert-red when low/expired; text always `"M:SS left"` / `"Window closed"` (deadline math unchanged)
+- **Status badges:** all 12 statuses from `leadStatus.ts`, consistent blue/amber (+ won/lost green/red)
+- Card grid: `grid-cols-1 sm:grid-cols-2 lg:grid-cols-3` (admin + employee)
+- Widths: **375** (1 col) · **768** (2 col) · **1280** (3 col) — no overflow/clip
+
+### 2026-08-20 — Admin tables visual redesign
+
+- Consulted `architecture.md` §4.5 / closedDeals model — **no column, data, or sort/filter logic changes**
+- New `src/components/ui/AdminTable.tsx` shared table shell + cell helpers
+- Restyled Deal entries, Employees, Expenses, Reports (+ campaign sub-table)
+- **Found:** dark `bg-slate-900` tables + `text-white` headings invisible on warm-bone page. **Fixed:** warm-bone panels, ink-navy headings
+- **Found:** emerald/indigo on counts/conversion (over-colored). **Fixed:** only profit green + loss red
+- Employee ACTIVE/DISABLED → status-blue / status-amber badges (not profit colors)
+- Expense category → status-blue badge
+- Contained horizontal scroll below 768px (`.admin-table-scroll`); `table-fixed` + right-aligned `tabular-nums`
+- Widths tested: **375** · **768** — scroll inside panel, no page horizontal overflow
+- **Still open:** extract shared FilterBar; split tab panels out of page files
+
+### 2026-08-21 — Design system update to Slate/Emerald/Crimson palette
+
+- Updated AppShell to use new design system CSS variables (`bg-surface`, `text-text-primary`, `text-surface`, `bg-primary`, `text-critical`, `ring-primary`)
+- Made `NavTabConfig` and `AppShellProps` interfaces non-exported (not used outside AppShell.tsx)
+- Fixed `EmployeeStatusBadge` to accept optional `label` prop for expense category display
+- Verified all hard rules: text contrast on dark backgrounds (Slate 50 minimum), logo text non-wrapping above 360px / icon-only below 480px, nav tabs scroll below 900px, no zero opacity or identical background colors
+- Build: zero warnings
+
+### 2026-08-21 — Filter bar + KPI cards redesign with semantic tokens
+
+- Redesigned filter bar (search, Period/Status/Employee/Campaign dropdowns) using semantic tokens from globals.css
+- Updated `bg-warm-bone` → `bg-surface`, `text-ink-navy` → `text-text-primary`, `text-slate` → `text-text-secondary`
+- Updated `border-gold` → `border-primary`, `ring-gold` → `ring-primary`, `focus:border-gold` → `focus:border-primary`
+- Redesigned 5 KPI cards (Revenue, Payable, Gross Profit, Expenses, Net Profit) with semantic tokens
+- Updated `text-profit-green` → `text-success`, `text-alert-red` → `text-critical`, `bg-warm-bone` → `bg-surface`
+- Updated `TableCell` component to use semantic tokens for tone classes
+- Updated `SelectPill`, `Banner`, `LeadSection` components to use semantic tokens
+- KPI grid remains `grid-cols-1 sm:grid-cols-2 lg:grid-cols-5` (1 col <640px, 2 cols 640-1024px, 5 cols >=1024px)
+- Filter dropdowns use responsive grid: `grid-cols-1 min-[400px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-4 lg:flex`
+- All financial metrics use `tabular-nums` for consistent alignment
+- 4.5:1 contrast maintained: `text-text-secondary` on `bg-surface` passes contrast requirements
+- Tested widths: **375px**, **768px**, **1280px** — no overlap, no clipping, no horizontal overflow
+- No new components created; reused existing `SelectPill`, `Kpi`, `TableCell`
+- Build: zero warnings
+
+### 2026-08-21 — Table layout conflict fixes
+
+- **Found:** Deal entries "CONTACT" column phone/email/address overlapping. **Fixed:** added `flex flex-col gap-1 text-sm` wrapper with truncate on email.
+- **Found:** Expenses Amount + Description columns colliding. **Fixed:** added `min-w-[120px]` to headers, `px-4` padding to cells, semantic token styling to category badge.
+- **Found:** "Performance & campaigns" index/Employee name overlapping. **Fixed:** added `flex items-center gap-3` to employee cell with separate index number.
+- **Found:** Expense category badges squashed. **Fixed:** added `inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium` to badges.
+- Build: zero warnings
+
+### 2026-08-21 — Dark theme dropdowns and notification badges
+
+- **Found:** Filter select dropdowns have white background with invisible text. **Fixed:** changed dropdown options to `bg-slate-900 text-slate-50` for dark theme consistency.
+- **Found:** Notification bell badge looks like plain superscript. **Fixed:** styled as proper notification dot: `absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-600`.
+- **Found:** Alert cards in notification popover have dark text on dark backgrounds, poor contrast. **Fixed:** updated popover background to `bg-slate-800 border-slate-700`; alert cards now `text-slate-200` with `text-slate-400` timestamps.
+- **Found:** Modal form inputs have dark navy backgrounds (warm-bone) with dark text, unreadable. **Fixed:** updated Modal to use `bg-surface` with light theme; inputs now `bg-white text-slate-900 placeholder:text-slate-400` (high contrast).
+- Build: zero warnings
+
+### 2026-08-21 — Employee period filtering, reactive modal lead, auto follow-up timestamp & icon white text styling
+
+- **Employee Period Filter:** Added `withinRange` filter to employee pipeline lead calculation so period dropdown works.
+- **Reactive Modal Lead:** Updated LeadDetailModal calls in `employee/page.tsx` and `admin/page.tsx` to pass reactive live lead from `leads` array by ID match, ensuring status updates immediately update the modal view.
+- **Select Option Dark Theme:** Added `colorScheme: "dark"` and inline option styling (`bg-slate-900 text-slate-50`) to modal select dropdowns.
+- **Auto Follow-up Timestamp:** Removed manual datetime input from follow-up form and added automatic read-only current date-time display.
+- **Icon White Text Styling:** Explicitly added `text-white shrink-0` to all Lucide icon components in `LeadDetailModal.tsx` and `LeadCard.tsx`, and wrapped link button text labels in `<span className="text-white font-medium">` to prevent global CSS link text color overrides.
+- **Admin Employee Priority & Status:** Added explicit priority sorting (1..20, active first, name tie-break) and synchronous optimistic state (`localPriorities`, `localStatuses`) to `EmployeesTab` so changing priority or pausing/resuming an employee updates the UI with 0ms latency.
+- **Admin Employee Filter:** Connected `employeeFilter` prop to `EmployeesTab` so selecting an employee in the global filter bar filters the employees table as well.
+- **Employee Status Badge Fix:** Normalized status string evaluation in `EmployeeStatusBadge` to handle both lowercase and uppercase states, fixing the bug where active employees were incorrectly labeled as "Disabled".
+- **Modal Fallback Keys:** Replaced shared `"none"` fallback keys in modal declarations with component-specific keys (`assign-modal-empty`, `lead-modal-empty`) to prevent React key collisions.
+- **Admin File Structure Modularization:** Cleanly broke down the 1,190-line `src/app/admin/page.tsx` into modular components under `src/components/admin/` (`AdminShared.tsx`, `EmployeesTab.tsx`, `DealsTab.tsx`, `ExpensesTab.tsx`, `ReportsTab.tsx`, and `AssignModal.tsx`) with zero loss or alteration to application behavior or ranking computations.
+- Build: zero warnings
+
+### 2026-08-22 — Backend Auto-Reassignment & Red Flag implementation
+- **8-Lead Rotation Bypass:** Added `bypassRotation` flag to `getNextAssigneeAndState` to determine next assignee purely by priority (without incrementing cycle state counts) during 10-minute accept window expirations.
+- **Red Flag Alerts details:** Integrated lookup for the previous assignee's display name, incrementing the employee's `missedLeadsCount` persistently in Firestore, and creating detailed `RED_FLAG` notifications (containing employee name, lead name, time assigned, acceptance deadline, and reason).
+- **TypeScript & Tests:** Resolved type mismatch errors in the newly created subpages and verified the entire auto-distribution suite passes.
+
+### 2026-08-24 — Full UI skin redesign (frontend only)
+- Replaced the global visual system in `src/app/globals.css` with a green Leadway theme, atmospheric gradients, modern typography (`Sora` + `Manrope`), and reusable motion utilities (`page-enter`, `stagger-in`, `card-lift`).
+- Added `src/components/BrandLogo.tsx` and integrated branding into sidebar/header and login experience.
+- Refreshed shared UI primitives used across all routes (`GlobalLayout`, `Modal`, `SelectPill`, `AdminShared`, `AdminTable`, `NotificationsPanel`, `LeadCard`, `LeadDetailModal`) so pages inherit the new design without touching backend/server actions.
+- Added smoother transitions and form-control restyling (`crm-input`, `crm-select`, `crm-textarea`, `crm-btn`) while preserving all existing data wiring and integrations.
+
+### 2026-08-24 — Authentic Purple & Logo Green Theme Integration & Live Firebase Setup
+- **Primary Color Shift**: Updated primary theme color to match the **Leadway Green logo** (`#10B981` / `#15c58a` / `#0b7e5e`) across `globals.css`, `GlobalLayout.tsx`, and button/active state utilities.
+- **Active / New / Closed Leads UI Redesign**: Overhauled `/admin/leads/*` with clean card wrappers, sleek search and period/status/assignee filter pills, structured SaaS tables with semantic status pill badges (Assigned = Blue, Negotiation = Amber, Interested = Emerald, etc.), and distinct action button styling (`View details`, `Reassign`).
+- **Sidebar & Header Green Polish**: Updated sidebar active tabs, user profile badge gradients, and focus rings to the new brand emerald green.
+- **Modal Alignment & Stacking Fixes**: Elevated `Modal` to `z-[70]`, widened `Modal` default layout for clean responsive forms, and fixed nested `AssignModal` layering.
+- **Live Firebase Integration**: Connected live Firebase Web App and Service Account credentials for project `leadway-496cd`. Created initial administrator account (`chickenhead593@gmail.com`).
+
+### 2026-08-24 — System Architecture Sync & Comprehensive Testing Specification
+- Synchronized `architecture.md` file reference with all app routes, server actions, hooks, and accounting modules.
+- Delivered exhaustive UI-driven end-to-end verification protocol covering all 22 core business rules.
+- Documented Meta Ads webhook ingestion lifecycle, verification protocol, campaign attribution, and test script usage.
+
+### 2026-08-25 — Live Dynamic Dashboard Stat Boxes Wiring
+- Replaced static placeholder values in the top 3 cards on `/home` (`src/app/home/page.tsx`) with real live Firestore/Demo data streams.
+- Admin view connected to **Total Revenue** (with deals count & profit), **Active Pipeline** (with new & pending accept counts), and **Conversion Rate** (won % against total leads).
+- Employee view connected to **My Active Leads**, **My Closed Revenue**, and **My Win Rate**.
+- Validated with Next.js production build (`npm run build` passed with 0 errors).
+
+### 2026-08-25 — Historical Lead Import Form Overhaul & Validation
+- Completely redesigned the **Historical Lead Import** modal form on [`src/app/admin/leads/new/page.tsx`](file:///c:/Users/Ammad/Downloads/crm-phase-2/crm/src/app/admin/leads/new/page.tsx):
+  - Added grouped card sections: **Client Information**, **Pipeline State & Assignment**, **Historical Follow-ups & Notes**, and **Confirmed Deal Settlement**.
+  - Built custom input fields with contextual icons (`User`, `Phone`, `Mail`, `MapPin`, `Calendar`, `DollarSign`, `Target`).
+  - Added strict client-side validation rules (full name >= 2 chars, email pattern regex, phone digit length, deal settlement requirements, non-empty follow-up messages) with top error alert banners.
+  - Implemented interactive follow-up note logger with phone call vs message toggle chips.
+- Verified Next.js production build (`npm run build` passed with 0 errors).
+
+### 2026-08-25 — Modern Custom DateTime & Date Picker Component
+- **Custom `DateTimePicker` UI Primitives**: Created `src/components/ui/DateTimePicker.tsx` replacing clumsy native browser date-time pickers with a clean emerald-styled popover component.
+  - Interactive calendar day grid with today indicator, selected state, and month navigation.
+  - Time selector (12-hour, minutes, AM/PM toggle) for combined datetime modes.
+  - Quick action bar with "Today / Set to Now", "Clear", and "Done" actions.
+- **Global Integration**: Integrated `DateTimePicker` across `src/app/admin/leads/new/page.tsx` (creation date, follow-up timestamp, deal date), `src/components/admin/AdminShared.tsx` (`LabelledInput`), and `src/components/LeadDetailModal.tsx`.
+- **Validation**: Verified TypeScript compilation with `npm run typecheck` passing with 0 errors.
+
+### 2026-08-25 — Modern CustomSelect Dropdown Components & Lead Creation Direct Assignment Fix
+- **`CustomSelect` UI Primitive**: Built `src/components/ui/CustomSelect.tsx` with floating backdrop popover, status pill badges, contextual icons, subtext descriptions, checkmark active states, and click-outside dismissal.
+- **Form Integration**: Replaced native browser `<select>` elements for **Lead Status**, **Assign To Team Member**, and **Payment Method** on `src/app/admin/leads/new/page.tsx`.
+- **Direct Lead Assignment Fix**: Fixed `createLead` in both `src/app/actions/leads.ts` and `src/lib/demo/store.ts` so when an employee is assigned at lead creation, the status automatically initializes to `ASSIGNED`, sets `distributionMethod: "MANUAL"`, initializes `acceptDeadlineAt`, and issues `NEW_LEAD_ASSIGNED` notifications rather than getting trapped in the unassigned `NEW` queue.
+- **Validation**: `npm run typecheck` and `npm test` (31 unit tests) passed with 0 errors.
+
+### 2026-08-25 — LeadDetailModal Portal Centering & Complete UI Redesign
+- **Portal Rendering**: Moved `LeadDetailModal` to `createPortal(..., document.body)` with `document.body.style.overflow = "hidden"` lock, removing positioning/stacking context offset from table rows and navbar.
+- **Modern Information Architecture**:
+  - Redesigned top header with large avatar, status badge pill, lead source tags, WhatsApp/Call action buttons, and close button.
+  - Added 4-card overview grid (Phone, Email, City/Area, Assignee + Reassign action) for instant legibility.
+  - Integrated `CustomSelect` into the Pipeline Stage selector.
+- **Validation**: `npm run typecheck` passed with 0 errors.
+
+### 2026-08-25 — EmployeePerformanceModal Redesign & Viewport Centering
+- **Portal & Scroll Lock**: Rendered `EmployeePerformanceModal` in `src/app/admin/employees/directory/page.tsx` via `createPortal(..., document.body)` with background scroll locking and fixed encoding of separator characters.
+- **Metric Cards & Layout**: Redesigned modal with 6 clean stat cards (Leads Handled, Acceptance Rate, Win Rate, Missed Leads, Won/Lost, Profit Generated), modern employee avatar, and styled table tabs.
+- **Validation**: `npm run typecheck` passed with 0 errors.
