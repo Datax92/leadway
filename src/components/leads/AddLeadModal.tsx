@@ -225,7 +225,9 @@ export function AddLeadModal({
             <UserPlus size={20} />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-medium">Add Lead Manually</h2>
+            {/* Explicit white: @layer base sets a colour on every heading, which
+                beats the one inherited from this teal header. */}
+            <h2 className="text-lg font-medium text-white">Add Lead Manually</h2>
             <p className="mt-0.5 text-[12.5px] text-white/90">
               Backfill a past lead into the pipeline with its history intact.
             </p>

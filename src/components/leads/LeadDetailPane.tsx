@@ -120,7 +120,7 @@ export function LeadDetailPane({
       {/* ---------------------------------------------------------------- */}
       {/* Identity header                                                  */}
       {/* ---------------------------------------------------------------- */}
-      <header className="flex flex-wrap items-center gap-4 bg-[#4f9c99] px-5 py-4 text-white sm:px-6">
+      <header className="flex min-h-[78px] flex-wrap items-center gap-4 bg-[#4f9c99] px-5 py-4 text-white sm:px-[26px]">
         <button
           onClick={onClose}
           aria-label="Back to lead list"
@@ -135,7 +135,7 @@ export function LeadDetailPane({
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 className="truncate text-xl font-medium tracking-[0.2px]">{lead.name}</h2>
+            <h2 className="truncate text-xl font-medium tracking-[0.2px] text-white">{lead.name}</h2>
             <span className="rounded-full bg-white/20 px-3 py-[3px] text-[11px] tracking-[0.9px] whitespace-nowrap">
               {(LEAD_STATUS_LABELS[lead.status] ?? lead.status).toUpperCase()}
             </span>
@@ -214,7 +214,7 @@ export function LeadDetailPane({
       {/* ---------------------------------------------------------------- */}
       {/* Pipeline stage bar                                               */}
       {/* ---------------------------------------------------------------- */}
-      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-[#dceae8] bg-[#eef6f5] px-5 py-2.5 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-[#dceae8] bg-[#eef6f5] px-5 py-2.5 sm:px-[26px]">
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
           <div className="flex items-center gap-2">
             <label htmlFor="pipeline-stage" className="text-[12.5px] text-[#5b6d6b]">
@@ -256,7 +256,7 @@ export function LeadDetailPane({
         )}
 
         {lead.intakeWarning && (
-          <div className="flex items-center gap-2 border-b border-[#f0d9a8] bg-[#fdf6e7] px-5 py-2.5 text-xs text-[#8a6420] sm:px-6">
+          <div className="flex items-center gap-2 border-b border-[#f0d9a8] bg-[#fdf6e7] px-5 py-2.5 text-xs text-[#8a6420] sm:px-[26px]">
             <AlertTriangle size={15} className="shrink-0 text-[#c08a2e]" />
             <span>Contact details could not be retrieved from Meta. Please confirm or update manually.</span>
           </div>
@@ -266,7 +266,7 @@ export function LeadDetailPane({
           <div
             role="status"
             aria-live="polite"
-            className={`flex items-start justify-between gap-3 border-b px-5 py-2.5 text-xs sm:px-6 ${
+            className={`flex items-start justify-between gap-3 border-b px-5 py-2.5 text-xs sm:px-[26px] ${
               banner.tone === "error"
                 ? "border-[#f0c4bd] bg-[#fdeeeb] text-[#a33a29]"
                 : "border-[#bfe0dc] bg-[#eef8f7] text-[#2f7d78]"
@@ -280,7 +280,7 @@ export function LeadDetailPane({
         )}
 
         {/* Tab bar */}
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-[#dceae8] bg-[#fbfdfd] px-5 sm:px-6">
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-[#dceae8] bg-[#fbfdfd] px-5 sm:px-[26px]">
           {tabs.map((tab) => {
             const active = tab.key === activeTab;
             return (
@@ -314,7 +314,7 @@ export function LeadDetailPane({
       {/* ---------------------------------------------------------------- */}
       {/* Tab body — the only scrolling region                             */}
       {/* ---------------------------------------------------------------- */}
-      <div className="teal-scrollbar min-h-0 overflow-y-auto px-5 pt-5 pb-7 sm:px-6">
+      <div className="teal-scrollbar min-h-0 overflow-y-auto px-5 pt-[22px] pb-[30px] sm:px-[26px]">
         {historyError && (
           <p className="mb-4 rounded-lg border border-[#f0c4bd] bg-[#fdeeeb] p-3.5 text-xs text-[#a33a29]">
             {historyError}
@@ -471,7 +471,7 @@ function AcceptBanner({
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#cfe2e0] bg-[#e8f5f3] px-5 py-3 sm:px-6">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#cfe2e0] bg-[#e8f5f3] px-5 py-3 sm:px-[26px]">
       <div>
         <h3 className="text-[13px] font-medium text-[#2f7d78]">
           {userRole === "admin" ? "Awaiting Employee Acceptance" : "New Lead Assigned To You"}

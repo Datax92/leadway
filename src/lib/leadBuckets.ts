@@ -14,15 +14,35 @@
 import type { LeadStatus } from './leadStatus';
 import { resolveRange, withinRange, type DateRange } from './dates';
 
-export type LeadFilterKey = 'ALL' | 'TODAY' | 'NEW' | 'ACTIVE' | 'CLOSED';
+export type LeadFilterKey = 'ALL' | 'TODAY' | 'NEW' | 'PENDING' | 'ACTIVE' | 'CLOSED';
 
-/** Chip order, left to right, as drawn in the design. */
-export const LEAD_FILTER_ORDER: LeadFilterKey[] = ['ALL', 'TODAY', 'NEW', 'ACTIVE', 'CLOSED'];
+export type WorkspaceRole = 'admin' | 'employee';
+
+/**
+ * Chip order, left to right.
+ *
+ * Admins triage intake, so they get NEW. An employee only ever sees leads
+ * already assigned to them — an unassigned lead is never in their list — so
+ * that slot becomes PENDING: assigned to you, not yet accepted, and on the
+ * 10-minute clock.
+ */
+export const ADMIN_FILTER_ORDER: LeadFilterKey[] = ['ALL', 'TODAY', 'NEW', 'ACTIVE', 'CLOSED'];
+export const EMPLOYEE_FILTER_ORDER: LeadFilterKey[] = ['ALL', 'TODAY', 'PENDING', 'ACTIVE', 'CLOSED'];
+
+export function filterOrderFor(role: WorkspaceRole): LeadFilterKey[] {
+  return role === 'employee' ? EMPLOYEE_FILTER_ORDER : ADMIN_FILTER_ORDER;
+}
+
+/** The chip that carries a red badge, because it is the one needing action. */
+export function urgentFilterFor(role: WorkspaceRole): LeadFilterKey {
+  return role === 'employee' ? 'PENDING' : 'NEW';
+}
 
 export const LEAD_FILTER_LABELS: Record<LeadFilterKey, string> = {
   ALL: 'All',
   TODAY: 'Today',
   NEW: 'New',
+  PENDING: 'Pending',
   ACTIVE: 'Active',
   CLOSED: 'Closed',
 };
@@ -53,10 +73,26 @@ export function isActiveLead(status: string): boolean {
   return !isIntakeLead(status) && !isClosedLead(status);
 }
 
-/** The single bucket a lead belongs to, ignoring date. */
-export function bucketOf(status: string): Extract<LeadFilterKey, 'NEW' | 'ACTIVE' | 'CLOSED'> {
+/** Assigned to someone but not yet accepted — the 10-minute window (BR-6). */
+export function isPendingLead(status: string): boolean {
+  return status === 'ASSIGNED';
+}
+
+/**
+ * The single bucket a lead belongs to, ignoring date.
+ *
+ * Buckets stay disjoint per role so the chip counts add up to the total. For an
+ * employee ASSIGNED splits out into PENDING; for an admin it stays inside
+ * ACTIVE, because an admin cares that it is being worked, not whose clock it is
+ * sitting on.
+ */
+export function bucketOf(
+  status: string,
+  role: WorkspaceRole = 'admin'
+): Extract<LeadFilterKey, 'NEW' | 'PENDING' | 'ACTIVE' | 'CLOSED'> {
   if (isIntakeLead(status)) return 'NEW';
   if (isClosedLead(status)) return 'CLOSED';
+  if (role === 'employee' && isPendingLead(status)) return 'PENDING';
   return 'ACTIVE';
 }
 
@@ -75,35 +111,28 @@ interface BucketableLead {
 export function matchesLeadFilter(
   lead: BucketableLead,
   key: LeadFilterKey,
-  todayRange?: DateRange
+  todayRange?: DateRange,
+  role: WorkspaceRole = 'admin'
 ): boolean {
-  switch (key) {
-    case 'ALL':
-      return true;
-    case 'TODAY':
-      return withinRange(lead.createdAt, todayRange ?? resolveRange('TODAY'));
-    case 'NEW':
-      return isIntakeLead(lead.status);
-    case 'ACTIVE':
-      return isActiveLead(lead.status);
-    case 'CLOSED':
-      return isClosedLead(lead.status);
-    default:
-      return true;
-  }
+  if (key === 'ALL') return true;
+  if (key === 'TODAY') return withinRange(lead.createdAt, todayRange ?? resolveRange('TODAY'));
+  return bucketOf(lead.status, role) === key;
 }
 
 /** Chip counts for one already search-filtered list. */
 export function countByFilter(
   leads: BucketableLead[],
-  todayRange?: DateRange
+  todayRange?: DateRange,
+  role: WorkspaceRole = 'admin'
 ): Record<LeadFilterKey, number> {
   const range = todayRange ?? resolveRange('TODAY');
-  const counts: Record<LeadFilterKey, number> = { ALL: 0, TODAY: 0, NEW: 0, ACTIVE: 0, CLOSED: 0 };
+  const counts: Record<LeadFilterKey, number> = {
+    ALL: 0, TODAY: 0, NEW: 0, PENDING: 0, ACTIVE: 0, CLOSED: 0,
+  };
 
   for (const lead of leads) {
     counts.ALL += 1;
-    counts[bucketOf(lead.status)] += 1;
+    counts[bucketOf(lead.status, role)] += 1;
     if (withinRange(lead.createdAt, range)) counts.TODAY += 1;
   }
 
@@ -118,8 +147,17 @@ export function filterFromLegacyPath(path: string): LeadFilterKey {
   return 'ALL';
 }
 
-/** Accepts a `?filter=` query value, falling back to ALL. */
-export function parseFilterParam(raw: string | null | undefined): LeadFilterKey {
+/**
+ * Accepts a `?filter=` query value, falling back to ALL.
+ *
+ * Validated against the chips this role actually has, so an admin link pasted
+ * into an employee session lands on All rather than an empty screen filtered by
+ * a chip that isn't on the page.
+ */
+export function parseFilterParam(
+  raw: string | null | undefined,
+  role: WorkspaceRole = 'admin'
+): LeadFilterKey {
   const upper = (raw ?? '').toUpperCase();
-  return (LEAD_FILTER_ORDER as string[]).includes(upper) ? (upper as LeadFilterKey) : 'ALL';
+  return (filterOrderFor(role) as string[]).includes(upper) ? (upper as LeadFilterKey) : 'ALL';
 }

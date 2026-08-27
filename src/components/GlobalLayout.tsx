@@ -4,11 +4,11 @@ import { useState, useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Menu, X, Home, Briefcase, LogOut, Target, Users, DollarSign,
-  Activity, Search, ChevronDown, Wallet, Bell, Mail, Power,
+  Activity, Search, ChevronDown, Wallet,
   Settings, ChevronsLeft, ChevronsRight,
-  ListChecks, PlusCircle, CheckCircle2, IdCard, SlidersHorizontal,
+  ListChecks, IdCard, SlidersHorizontal,
   Handshake, Receipt, FileBarChart, Users2, Building2, TrendingUp,
-  PiggyBank, ReceiptText, Wallet2, Clock, BarChart3, Megaphone
+  PiggyBank, ReceiptText, Wallet2, BarChart3, Megaphone
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { NotificationsPanel } from "./NotificationsPanel";
@@ -18,11 +18,18 @@ import CursorGrid from "./effects/CursorGrid";
 
 export function GlobalLayout({ children }: { children: React.ReactNode }) {
   const [isSidebarOpen, setSidebarOpen] = useState(false);
-  const [isCollapsed, setCollapsed] = useState(false);
+  // Collapsed by default: the rail is the design's resting state, and the
+  // toggle in the footer opens the full labelled sidebar for anyone who
+  // prefers it. The choice survives navigation because this layout never
+  // unmounts.
+  const [isCollapsed, setCollapsed] = useState(true);
   const [profileOpen, setProfileOpen] = useState(false);
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
+  // Which rail section has its flyout open. Only meaningful while collapsed.
+  const [railFlyout, setRailFlyout] = useState<string | null>(null);
   const [topbarSearch, setTopbarSearch] = useState("");
   const profileRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const { user, role, logout, getIdToken } = useAuth();
   const router = useRouter();
@@ -32,9 +39,19 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
         setProfileOpen(false);
       }
+      if (railRef.current && !railRef.current.contains(e.target as Node)) {
+        setRailFlyout(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setRailFlyout(null);
     };
     document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKey);
+    };
   }, []);
 
   // Close sidebar on route change (skip the no-op set when already closed,
@@ -54,7 +71,7 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
     ? [
       { title: "Dashboard", icon: Home, path: "/home" },
       {
-        title: "Lead Management", icon: Target,
+        title: "Lead Management", short: "Leads", icon: Target,
         subItems: [
           // Active / New / Closed are filter chips inside this one workspace now.
           { title: "Leads", path: "/admin/leads", icon: ListChecks },
@@ -62,14 +79,14 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
         ]
       },
       {
-        title: "Employee Hub", icon: Users,
+        title: "Employee Hub", short: "Team", icon: Users,
         subItems: [
           { title: "Directory", path: "/admin/employees/directory", icon: IdCard },
           { title: "Priority Settings", path: "/admin/employees/priority", icon: SlidersHorizontal }
         ]
       },
       {
-        title: "Financials", icon: DollarSign,
+        title: "Financials", short: "Money", icon: DollarSign,
         subItems: [
           { title: "Closed Deals", path: "/admin/financials/deals", icon: Handshake },
           { title: "Office Expenses", path: "/admin/financials/expenses", icon: Receipt },
@@ -95,15 +112,14 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
       ? [
         { title: "Dashboard", icon: Home, path: "/home" },
         {
-          title: "My Workspace", icon: Briefcase,
+          title: "My Workspace", short: "Workspace", icon: Briefcase,
           subItems: [
-            { title: "Active Leads", path: "/employee/workspace/active", icon: ListChecks },
-            { title: "Closed Leads", path: "/employee/workspace/closed", icon: CheckCircle2 },
-            { title: "Pending Follow-ups", path: "/employee/workspace/pending", icon: Clock }
+            // Active / Closed / Pending are filter chips inside this workspace now.
+            { title: "My Leads", path: "/employee/leads", icon: ListChecks }
           ]
         },
         {
-          title: "Performance", icon: Activity,
+          title: "Performance", short: "Stats", icon: Activity,
           subItems: [
             { title: "My Stats", path: "/employee/performance/stats", icon: BarChart3 }
           ]
@@ -128,157 +144,171 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 border-r border-slate-100 bg-white shadow-xl md:shadow-none transform transition-all duration-300 ease-in-out md:relative md:translate-x-0 overflow-y-auto overflow-x-hidden custom-scrollbar flex flex-col justify-between ${isSidebarOpen ? "translate-x-0" : "-translate-x-full"
-          } ${isCollapsed ? "md:w-20 w-64" : "w-64"}`}
+        // `overflow-x-visible` while railed: the flyout panel has to escape the
+        // 96px rail. The vertical scroll that the long Accounts list needs is
+        // kept on the inner nav instead.
+        className={`fixed inset-y-0 left-0 z-50 flex transform flex-col justify-between border-r border-[#dceae8] bg-[#f5faf9] shadow-xl transition-all duration-300 ease-in-out md:relative md:translate-x-0 md:shadow-none ${
+          isCollapsed ? "overflow-y-auto md:overflow-visible" : "overflow-y-auto overflow-x-hidden"
+        } custom-scrollbar ${isSidebarOpen ? "translate-x-0" : "-translate-x-full"} ${
+          isCollapsed ? "w-64 md:w-24" : "w-64"
+        }`}
       >
         <div>
           {/* Logo Area */}
-          <div className={`flex h-18 items-center border-b border-slate-100/80 bg-white ${isCollapsed ? "justify-center px-3" : "justify-between px-6"}`}>
+          <div
+            className={`flex h-18 items-center border-b border-[#dceae8] bg-[#f5faf9] ${
+              isCollapsed ? "justify-between px-6 md:justify-center md:px-3" : "justify-between px-6"
+            }`}
+          >
             <Link href="/home" className="shrink-0" aria-label="Go to dashboard">
-              <BrandLogo compact={isCollapsed} className="scale-95 origin-left" />
+              {/* The drawer is 256px wide even while the desktop rail is
+                  collapsed, so it gets the full lockup. */}
+              <BrandLogo compact={isCollapsed} className="hidden origin-left scale-95 md:block" />
+              <BrandLogo compact={false} className="origin-left scale-95 md:hidden" />
             </Link>
             <button onClick={() => setSidebarOpen(false)} className="text-slate-400 hover:text-slate-700 md:hidden p-1">
               <X size={20} />
             </button>
           </div>
 
-          {/* Navigation Items */}
-          <nav className="p-4 space-y-1.5">
-            {menuItems.map((item, idx) => {
-              if (item.path && !item.subItems) {
-                const isActive = pathname === item.path;
-                return (
-                  <Link
-                    key={idx}
-                    href={item.path}
-                    title={isCollapsed ? item.title : undefined}
-                    className={`flex items-center rounded-xl text-sm font-medium transition-all ${isCollapsed ? "justify-center px-0 py-2.5" : "justify-between px-3.5 py-2.5"
-                      } ${isActive
-                        ? "bg-emerald-50 text-emerald-700 font-semibold"
-                        : "text-slate-600 hover:text-emerald-600 hover:bg-emerald-50/40"
-                      }`}
-                  >
-                    <div className={`flex items-center ${isCollapsed ? "" : "gap-3"}`}>
-                      {item.icon && (
-                        <item.icon
-                          size={18}
-                          className={isActive ? "text-emerald-600" : "text-slate-400 group-hover:text-emerald-600"}
-                        />
-                      )}
-                      {!isCollapsed && <span>{item.title}</span>}
-                    </div>
-                    {!isCollapsed && isActive && (
-                      <span className="w-1.5 h-5 rounded-full bg-emerald-500" />
-                    )}
-                  </Link>
-                );
-              } else if (item.subItems) {
-                // Most specific match wins. "/admin/leads" is a prefix of
-                // "/admin/leads/campaigns", so a plain startsWith would light
-                // up both rows at once.
-                const matching = item.subItems.filter(
-                  (sub) => pathname === sub.path || pathname.startsWith(sub.path + '/')
-                );
-                const bestPath = matching.reduce(
-                  (best, sub) => (sub.path.length > best.length ? sub.path : best),
-                  ""
-                );
-                const hasActiveSubItem = matching.length > 0;
-                const isExpanded = !isCollapsed && (expandedCategory === item.title || (expandedCategory === null && hasActiveSubItem));
+          {/*
+            Navigation.
 
-                return (
-                  <div key={idx} className="space-y-1">
-                    <button
-                      onClick={() => {
-                        if (isCollapsed) {
-                          setCollapsed(false);
-                          setExpandedCategory(item.title);
-                          return;
-                        }
-                        setExpandedCategory(isExpanded ? "" : item.title);
-                      }}
-                      title={isCollapsed ? item.title : undefined}
-                      className={`w-full flex items-center rounded-xl text-sm font-medium transition-all ${isCollapsed ? "justify-center px-0 py-2.5" : "justify-between px-3.5 py-2.5"
-                        } ${hasActiveSubItem
-                          ? "text-emerald-700 font-semibold bg-emerald-50/50"
-                          : "text-slate-600 hover:text-emerald-600 hover:bg-slate-50"
-                        }`}
-                    >
-                      <div className={`flex items-center ${isCollapsed ? "" : "gap-3"}`}>
-                        {item.icon && (
-                          <item.icon
-                            size={18}
-                            className={hasActiveSubItem ? "text-emerald-600" : "text-slate-400"}
-                          />
-                        )}
-                        {!isCollapsed && <span>{item.title}</span>}
-                      </div>
-                      {!isCollapsed && (
-                        <ChevronDown
-                          size={15}
-                          className={`text-slate-400 transition-transform duration-200 ${isExpanded ? "rotate-180 text-emerald-600" : ""}`}
-                        />
-                      )}
-                    </button>
+            Two renderings of the same `menuItems`. The rail is the design's
+            resting state on desktop; the mobile drawer always shows the full
+            labelled list, because a 96px rail inside a slide-over drawer would
+            waste the space it just took over the screen.
+          */}
+          {isCollapsed ? (
+            <>
+              <nav ref={railRef} className="hidden md:flex flex-col items-center gap-2 px-2 py-4">
+                {menuItems.map((item, idx) => {
+                  const Icon = item.icon;
+                  const children = item.subItems;
+                  const isActive = children
+                    ? children.some((s) => pathname === s.path || pathname.startsWith(s.path + "/"))
+                    : pathname === item.path;
+                  const flyoutOpen = railFlyout === item.title;
+                  // A 76px rail item fits one word; the full title stays on the
+                  // expanded sidebar and as the flyout heading.
+                  const railLabel = item.short ?? item.title;
 
-                    {!isCollapsed && (
-                      <div
-                        className={`grid transition-all duration-200 ease-in-out overflow-hidden ${isExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-                          }`}
+                  const railClass = `flex w-[76px] flex-col items-center gap-1.5 rounded-lg px-1 py-2.5 text-[11px] leading-tight tracking-[0.2px] text-center transition-colors ${
+                    isActive || flyoutOpen
+                      ? "bg-[#dcecea] text-[#2f7d78]"
+                      : "text-[#6c7d7b] hover:bg-[#e4f0ef] hover:text-[#2f7d78]"
+                  }`;
+
+                  if (!children && item.path) {
+                    return (
+                      <Link key={idx} href={item.path} className={railClass} aria-current={isActive ? "page" : undefined}>
+                        {Icon && <Icon size={22} strokeWidth={1.5} />}
+                        <span>{railLabel}</span>
+                      </Link>
+                    );
+                  }
+
+                  return (
+                    <div key={idx} className="relative">
+                      <button
+                        onClick={() => setRailFlyout(flyoutOpen ? null : item.title)}
+                        className={railClass}
+                        aria-expanded={flyoutOpen}
+                        aria-haspopup="menu"
                       >
-                        <div className="min-h-0 flex flex-col space-y-1 ml-6 pl-3 py-1 border-l border-slate-100">
-                          {item.subItems.map((sub, subIdx) => {
-                            const isSubActive = sub.path === bestPath;
-                            return (
-                              <Link
-                                key={subIdx}
-                                href={sub.path}
-                                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${isSubActive
-                                  ? "text-emerald-700 font-semibold bg-emerald-50"
-                                  : "text-slate-500 hover:text-emerald-600 hover:bg-emerald-50/30"
+                        {Icon && <Icon size={22} strokeWidth={1.5} />}
+                        <span>{railLabel}</span>
+                      </button>
+
+                      {flyoutOpen && children && (
+                        <div
+                          role="menu"
+                          aria-label={item.title}
+                          className="absolute left-full top-0 z-50 ml-2 w-56 overflow-hidden rounded-xl border border-[#dceae8] bg-white shadow-[0_18px_40px_rgba(18,54,52,0.16)]"
+                        >
+                          <p className="border-b border-[#e6f1f0] bg-[#f5faf9] px-4 py-2.5 text-[11px] tracking-[0.8px] text-[#7e918f]">
+                            {item.title.toUpperCase()}
+                          </p>
+                          <div className="flex flex-col p-1.5">
+                            {children.map((sub, subIdx) => {
+                              const subActive = pathname === sub.path || pathname.startsWith(sub.path + "/");
+                              return (
+                                <Link
+                                  key={subIdx}
+                                  href={sub.path}
+                                  role="menuitem"
+                                  onClick={() => setRailFlyout(null)}
+                                  className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors ${
+                                    subActive
+                                      ? "bg-[#e8f5f3] text-[#2f7d78]"
+                                      : "text-[#5b6d6b] hover:bg-[#f3faf9] hover:text-[#2f7d78]"
                                   }`}
-                              >
-                                {sub.icon && (
-                                  <sub.icon
-                                    size={14}
-                                    className={isSubActive ? "text-emerald-600" : "text-slate-400"}
-                                  />
-                                )}
-                                <span>{sub.title}</span>
-                              </Link>
-                            );
-                          })}
+                                >
+                                  {sub.icon && <sub.icon size={15} className="shrink-0" />}
+                                  <span>{sub.title}</span>
+                                </Link>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-              return null;
-            })}
-          </nav>
+                      )}
+                    </div>
+                  );
+                })}
+              </nav>
+
+              <nav className="md:hidden p-4 space-y-1.5">
+                <FullNavList
+                  menuItems={menuItems}
+                  pathname={pathname}
+                  expandedCategory={expandedCategory}
+                  setExpandedCategory={setExpandedCategory}
+                />
+              </nav>
+            </>
+          ) : (
+            <nav className="p-4 space-y-1.5">
+              <FullNavList
+                menuItems={menuItems}
+                pathname={pathname}
+                expandedCategory={expandedCategory}
+                setExpandedCategory={setExpandedCategory}
+              />
+            </nav>
+          )}
         </div>
 
         {/* Sidebar Footer */}
-        <div className="p-4 border-t border-slate-100 bg-white space-y-1">
+        <div className="space-y-1 border-t border-[#dceae8] bg-[#f5faf9] p-3">
+          {/*
+            The expand/collapse toggle sits above sign-out so the destructive
+            action stays last and separated, and it is the only control that
+            changes the rail's width.
+          */}
           <button
-            onClick={handleLogout}
-            title={isCollapsed ? "Sign out" : undefined}
-            className={`w-full flex items-center rounded-xl text-xs font-semibold text-rose-500 transition-colors hover:bg-rose-50 ${isCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3.5 py-2.5"
-              }`}
+            onClick={() => {
+              setCollapsed((c) => !c);
+              setRailFlyout(null);
+            }}
+            title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={`hidden w-full items-center rounded-xl text-xs font-medium text-[#5b6d6b] transition-colors hover:bg-[#e4f0ef] hover:text-[#2f7d78] md:flex ${
+              isCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3.5 py-2.5"
+            }`}
           >
-            <LogOut size={16} />
-            {!isCollapsed && "Sign out"}
+            {isCollapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+            {!isCollapsed && "Collapse"}
           </button>
 
           <button
-            onClick={() => setCollapsed((c) => !c)}
-            title={isCollapsed ? "Show sidebar" : undefined}
-            className={`w-full hidden md:flex items-center rounded-xl text-xs font-semibold text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700 ${isCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3.5 py-2.5"
-              }`}
+            onClick={handleLogout}
+            title={isCollapsed ? "Sign out" : undefined}
+            className={`flex w-full items-center rounded-xl text-xs font-medium text-[#c2483a] transition-colors hover:bg-[#fdeeeb] ${
+              isCollapsed ? "justify-center px-0 py-2.5 md:justify-center" : "gap-3 px-3.5 py-2.5"
+            }`}
           >
-            {isCollapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
-            {!isCollapsed && "Hide"}
+            <LogOut size={16} />
+            <span className={isCollapsed ? "md:hidden" : ""}>Sign out</span>
           </button>
         </div>
       </aside>
@@ -363,5 +393,126 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
         </main>
       </div>
     </div>
+  );
+}
+/* -------------------------------------------------------------------------- */
+/* Full labelled navigation                                                   */
+/* -------------------------------------------------------------------------- */
+
+interface NavSubItem {
+  title: string;
+  path: string;
+  icon?: typeof Home;
+}
+
+interface NavItem {
+  title: string;
+  icon?: typeof Home;
+  path?: string;
+  subItems?: NavSubItem[];
+}
+
+/**
+ * The expanded sidebar list: top-level links plus accordion categories.
+ *
+ * Shared by the expanded desktop sidebar and the mobile drawer so the two can
+ * never drift apart.
+ */
+function FullNavList({
+  menuItems,
+  pathname,
+  expandedCategory,
+  setExpandedCategory,
+}: {
+  menuItems: NavItem[];
+  pathname: string;
+  expandedCategory: string | null;
+  setExpandedCategory: (v: string | null) => void;
+}) {
+  return (
+    <>
+      {menuItems.map((item, idx) => {
+        if (item.path && !item.subItems) {
+          const isActive = pathname === item.path;
+          return (
+            <Link
+              key={idx}
+              href={item.path}
+              className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all ${
+                isActive
+                  ? "bg-[#dcecea] text-[#2f7d78]"
+                  : "text-[#5b6d6b] hover:bg-[#f3faf9] hover:text-[#2f7d78]"
+              }`}
+            >
+              <span className="flex items-center gap-3">
+                {item.icon && <item.icon size={18} className={isActive ? "text-[#2f7d78]" : "text-[#7e918f]"} />}
+                <span>{item.title}</span>
+              </span>
+              {isActive && <span className="h-5 w-1.5 rounded-full bg-[#4f9c99]" />}
+            </Link>
+          );
+        }
+
+        if (!item.subItems) return null;
+
+        // Most specific match wins — "/admin/leads" is a prefix of
+        // "/admin/leads/campaigns", so a plain startsWith lights up both rows.
+        const matching = item.subItems.filter(
+          (sub) => pathname === sub.path || pathname.startsWith(sub.path + "/")
+        );
+        const bestPath = matching.reduce((best, sub) => (sub.path.length > best.length ? sub.path : best), "");
+        const hasActiveSubItem = matching.length > 0;
+        const isExpanded = expandedCategory === item.title || (expandedCategory === null && hasActiveSubItem);
+
+        return (
+          <div key={idx} className="space-y-1">
+            <button
+              onClick={() => setExpandedCategory(isExpanded ? "" : item.title)}
+              className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all ${
+                hasActiveSubItem
+                  ? "bg-[#e8f5f3] text-[#2f7d78]"
+                  : "text-[#5b6d6b] hover:bg-[#f3faf9] hover:text-[#2f7d78]"
+              }`}
+              aria-expanded={isExpanded}
+            >
+              <span className="flex items-center gap-3">
+                {item.icon && <item.icon size={18} className={hasActiveSubItem ? "text-[#2f7d78]" : "text-[#7e918f]"} />}
+                <span>{item.title}</span>
+              </span>
+              <ChevronDown
+                size={15}
+                className={`text-[#9aacaa] transition-transform duration-200 ${isExpanded ? "rotate-180 text-[#2f7d78]" : ""}`}
+              />
+            </button>
+
+            <div
+              className={`grid overflow-hidden transition-all duration-200 ease-in-out ${
+                isExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+              }`}
+            >
+              <div className="ml-6 flex min-h-0 flex-col space-y-1 border-l border-[#e6f1f0] py-1 pl-3">
+                {item.subItems.map((sub, subIdx) => {
+                  const isSubActive = sub.path === bestPath;
+                  return (
+                    <Link
+                      key={subIdx}
+                      href={sub.path}
+                      className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                        isSubActive
+                          ? "bg-[#e8f5f3] text-[#2f7d78]"
+                          : "text-[#7e918f] hover:bg-[#f3faf9] hover:text-[#2f7d78]"
+                      }`}
+                    >
+                      {sub.icon && <sub.icon size={14} className={isSubActive ? "text-[#2f7d78]" : "text-[#9aacaa]"} />}
+                      <span>{sub.title}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </>
   );
 }

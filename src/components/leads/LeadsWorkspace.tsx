@@ -22,12 +22,14 @@ import { useEmployees } from "@/hooks/useEmployees";
 import { useCampaigns } from "@/hooks/useCampaigns";
 import { resolveRange, formatBusinessDateTime } from "@/lib/dates";
 import {
-  LEAD_FILTER_ORDER,
   LEAD_FILTER_LABELS,
+  filterOrderFor,
+  urgentFilterFor,
   matchesLeadFilter,
   countByFilter,
   parseFilterParam,
   type LeadFilterKey,
+  type WorkspaceRole,
 } from "@/lib/leadBuckets";
 import { initialsOf, avatarRingColor } from "@/lib/leadDisplay";
 import { LEAD_STATUS_LABELS } from "@/lib/leadStatus";
@@ -37,16 +39,55 @@ import { LeadDetailPane } from "./LeadDetailPane";
 import { AddLeadModal } from "./AddLeadModal";
 import { Search, SlidersHorizontal, Plus } from "lucide-react";
 
-export function LeadsWorkspace() {
-  const { role, loading: authLoading, getIdToken } = useAuth();
-  useProtectedRoute(["admin"]);
+/**
+ * What each role may do from this screen.
+ *
+ * Presentation only — the server actions and Firestore rules enforce all of
+ * this independently. Hiding a control the backend would reject anyway just
+ * keeps an employee from being offered a button that cannot work.
+ *
+ * Employees keep everything their job needs: accepting a lead, logging
+ * follow-ups, moving the pipeline stage and recording a won deal. What they
+ * don't get is pipeline administration — creating leads and reassigning owners,
+ * both of which are admin decisions (PRD BR-4/BR-5).
+ */
+const CAPABILITIES = {
+  admin: { canCreateLead: true, canReassign: true },
+  employee: { canCreateLead: false, canReassign: false },
+} as const satisfies Record<WorkspaceRole, { canCreateLead: boolean; canReassign: boolean }>;
+
+/**
+ * @param workspaceRole Which product this is: the admin console or an
+ *   employee's own pipeline. It decides the data scope, the chip set and which
+ *   write actions are offered — see `CAPABILITIES` below.
+ * @param basePath The route this workspace lives at, so the filter chips write
+ *   back to the right URL.
+ */
+export function LeadsWorkspace({
+  workspaceRole,
+  basePath,
+}: {
+  workspaceRole: WorkspaceRole;
+  basePath: string;
+}) {
+  const { role, user, loading: authLoading, getIdToken } = useAuth();
+  useProtectedRoute([workspaceRole]);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const isAdmin = role === "admin";
 
-  const { leads, loading: leadsLoading, error: leadsError } = useLeads(isAdmin ? "admin" : null);
-  const { employees, error: employeesError } = useEmployees(isAdmin);
-  const { campaigns } = useCampaigns(leads, [], "ALL", isAdmin);
+  const isAdmin = workspaceRole === "admin";
+  const roleReady = role === workspaceRole;
+
+  // Admins read the whole pipeline; employees are scoped to their own uid, which
+  // Security Rules enforce independently of anything this component does.
+  const { leads, loading: leadsLoading, error: leadsError } = useLeads(
+    roleReady ? workspaceRole : null,
+    user?.uid
+  );
+  // The roster and campaign list are admin-only reads — requesting them as an
+  // employee would just earn a permission-denied banner.
+  const { employees, error: employeesError } = useEmployees(isAdmin && roleReady);
+  const { campaigns } = useCampaigns(leads, [], "ALL", isAdmin && roleReady);
 
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -57,17 +98,28 @@ export function LeadsWorkspace() {
   // The URL is the single source of truth for the chip — derived, never mirrored
   // into local state. That keeps the retired routes' deep links, the back
   // button and a page refresh all consistent for free.
-  const filter: LeadFilterKey = parseFilterParam(searchParams.get("filter"));
+  const filter: LeadFilterKey = parseFilterParam(searchParams.get("filter"), workspaceRole);
+  const chips = filterOrderFor(workspaceRole);
+  const urgentChip = urgentFilterFor(workspaceRole);
 
   const selectFilter = (next: LeadFilterKey) => {
     const params = new URLSearchParams(Array.from(searchParams.entries()));
     if (next === "ALL") params.delete("filter");
     else params.set("filter", next.toLowerCase());
     const qs = params.toString();
-    router.replace(qs ? `/admin/leads?${qs}` : "/admin/leads", { scroll: false });
+    router.replace(qs ? `${basePath}?${qs}` : basePath, { scroll: false });
   };
 
-  const employeeName = (uid: string | null | undefined) => employees.find((e) => e.uid === uid)?.name;
+  /**
+   * The roster is an admin-only read, so an employee has no names to look up —
+   * but every lead they can see is their own, which is more useful to say than
+   * a bare "Assigned".
+   */
+  const employeeName = (uid: string | null | undefined) => {
+    if (!uid) return undefined;
+    if (uid === user?.uid) return "You";
+    return employees.find((e) => e.uid === uid)?.name;
+  };
 
   // Resolving the Karachi day boundary does Intl formatting, which is far too
   // costly to repeat per row on every keystroke — so it is resolved once per
@@ -88,11 +140,14 @@ export function LeadsWorkspace() {
     );
   }, [leads, query]);
 
-  const counts = useMemo(() => countByFilter(searched, todayRange), [searched, todayRange]);
+  const counts = useMemo(
+    () => countByFilter(searched, todayRange, workspaceRole),
+    [searched, todayRange, workspaceRole]
+  );
 
   const visible = useMemo(
-    () => searched.filter((lead) => matchesLeadFilter(lead, filter, todayRange)),
-    [searched, filter, todayRange]
+    () => searched.filter((lead) => matchesLeadFilter(lead, filter, todayRange, workspaceRole)),
+    [searched, filter, todayRange, workspaceRole]
   );
 
   // Always read the selected lead back out of the live array so Firestore
@@ -121,20 +176,30 @@ export function LeadsWorkspace() {
         }`}
         aria-label="All leads"
       >
-        {/* Panel header */}
-        <div className="flex shrink-0 items-center justify-between gap-3 bg-[#4f9c99] px-5 py-3.5 text-white">
-          <h1 className="text-base font-medium tracking-[1.2px]">ALL LEADS</h1>
-          <button
-            onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-white py-1.5 pr-3.5 pl-3 text-[12.5px] text-[#2f7d78] transition-colors hover:bg-[#eafaf8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          >
-            <Plus size={14} strokeWidth={2.2} />
-            <span>Add Lead</span>
-          </button>
+        {/*
+          `min-h` matches the detail header's height (46px avatar + 2×16px
+          padding) so the two teal bars form one continuous band across the top
+          instead of stepping down at the divider.
+
+          The explicit `text-white` on the <h1> is load-bearing: @layer base
+          gives every heading its own `color`, and a colour set on the element
+          beats the one inherited from this teal parent.
+        */}
+        <div className="flex min-h-[78px] shrink-0 items-center justify-between gap-3 bg-[#4f9c99] px-5 py-3.5 text-white">
+          <h1 className="text-base font-medium tracking-[1.2px] text-white">ALL LEADS</h1>
+          {CAPABILITIES[workspaceRole].canCreateLead && (
+            <button
+              onClick={() => setAddOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white py-1.5 pr-3.5 pl-3 text-[12.5px] text-[#2f7d78] transition-colors hover:bg-[#eafaf8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              <Plus size={14} strokeWidth={2.2} />
+              <span>Add Lead</span>
+            </button>
+          )}
         </div>
 
-        {/* Search */}
-        <div className="flex shrink-0 items-center gap-2.5 px-4 pt-4 pb-2.5">
+        {/* Search — 16px / 18px / 10px, per the design */}
+        <div className="flex shrink-0 items-center gap-2.5 px-[18px] pt-4 pb-2.5">
           <div className="flex flex-1 items-center gap-2 rounded-md border border-[#dceae8] bg-[#eef5f4] px-3 py-2 focus-within:border-[#4f9c99] focus-within:ring-2 focus-within:ring-[#4f9c99]/15">
             <Search size={16} className="shrink-0 text-[#7e918f]" />
             <input
@@ -163,11 +228,11 @@ export function LeadsWorkspace() {
           not exist.
         */}
         <div
-          className="flex shrink-0 flex-wrap items-center gap-2 px-3.5 pt-3 pb-3.5"
+          className="flex shrink-0 flex-wrap items-center gap-2 px-[18px] pt-1.5 pb-3.5"
           role="tablist"
           aria-label="Filter leads"
         >
-          {LEAD_FILTER_ORDER.map((key) => {
+          {chips.map((key) => {
             const active = key === filter;
             const count = counts[key];
             return (
@@ -176,15 +241,16 @@ export function LeadsWorkspace() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => selectFilter(key)}
-                className={`relative shrink-0 rounded-full border px-3 py-2 text-[12.5px] transition-colors ${
+                className={`relative shrink-0 rounded-full border px-2.5 py-2 text-[12.5px] transition-colors ${
                   active
                     ? "border-[#4f9c99] bg-[#4f9c99] text-white"
                     : "border-[#cfe2e0] bg-white text-[#5b6d6b] hover:border-[#8cc3bf]"
                 }`}
               >
                 <span>{LEAD_FILTER_LABELS[key]}</span>
-                {/* Only the intake bucket is badged — it's the one that needs action. */}
-                {key === "NEW" && count > 0 && (
+                {/* Only the action bucket is badged: intake for an admin,
+                    awaiting-acceptance for an employee. */}
+                {key === urgentChip && count > 0 && (
                   <span className="absolute -top-2 -right-2 flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-[#e05a4a] px-1.5 text-[11px] text-white">
                     {count}
                   </span>
@@ -283,10 +349,12 @@ export function LeadsWorkspace() {
             key={selected.id}
             lead={selected}
             onClose={() => setSelectedId(null)}
-            userRole="admin"
+            userRole={workspaceRole}
             getIdToken={getIdToken}
             assigneeName={employeeName(selected.assignedUserId)}
-            onReassignRequest={() => setAssigningLead(selected)}
+            onReassignRequest={
+              CAPABILITIES[workspaceRole].canReassign ? () => setAssigningLead(selected) : undefined
+            }
           />
         ) : (
           <EmptyState />
@@ -296,7 +364,7 @@ export function LeadsWorkspace() {
       {/* ================================================================= */}
       {/* Overlays                                                          */}
       {/* ================================================================= */}
-      {addOpen && (
+      {addOpen && CAPABILITIES[workspaceRole].canCreateLead && (
         <AddLeadModal
           employees={employees}
           campaigns={campaigns}
@@ -309,7 +377,7 @@ export function LeadsWorkspace() {
         />
       )}
 
-      {assigningLead && (
+      {assigningLead && CAPABILITIES[workspaceRole].canReassign && (
         <AssignModal
           lead={assigningLead}
           employees={employees}

@@ -5,15 +5,16 @@ import { LeadsWorkspace } from "@/components/leads/LeadsWorkspace";
 import { FullPageSpinner } from "@/components/admin/AdminShared";
 
 /**
- * The unified leads workspace.
+ * The admin leads workspace — the whole pipeline, with intake triage,
+ * lead creation and reassignment.
  *
  * `LeadsWorkspace` reads `?filter=` through `useSearchParams`, which Next
  * requires to sit inside a Suspense boundary.
  */
-export default function LeadsPage() {
+export default function AdminLeadsPage() {
   return (
     <Suspense fallback={<FullPageSpinner />}>
-      <LeadsWorkspace />
+      <LeadsWorkspace workspaceRole="admin" basePath="/admin/leads" />
     </Suspense>
   );
 }
