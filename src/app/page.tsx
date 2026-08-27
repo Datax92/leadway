@@ -68,14 +68,14 @@ export default function LoginPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FAFBFF]">
-        <div className="h-12 w-12 animate-spin rounded-full border-b-2 border-blue-600" />
+      <div className="flex min-h-screen items-center justify-center bg-[#f3faf9]">
+        <div className="h-12 w-12 animate-spin rounded-full border-b-2 border-emerald-600" />
       </div>
     );
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#FAFBFF] px-4 text-slate-900">
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#f3faf9] px-4 text-slate-900">
       {/* Animated CSS inside style tag */}
       <style dangerouslySetInnerHTML={{
         __html: `
@@ -97,8 +97,8 @@ export default function LoginPage() {
       <CursorGrid />
 
       {/* Animated Gradient Blobs */}
-      <div className="absolute top-1/4 left-1/4 h-[35rem] w-[35rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-400/20 blur-[120px] animate-drift-slow pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 h-[30rem] w-[30rem] translate-x-1/2 translate-y-1/2 rounded-full bg-indigo-300/20 blur-[120px] animate-drift-slower pointer-events-none" />
+      <div className="absolute top-1/4 left-1/4 h-[35rem] w-[35rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400/20 blur-[120px] animate-drift-slow pointer-events-none" />
+      <div className="absolute bottom-1/4 right-1/4 h-[30rem] w-[30rem] translate-x-1/2 translate-y-1/2 rounded-full bg-emerald-300/20 blur-[120px] animate-drift-slower pointer-events-none" />
 
       {/* Main Login Card */}
       <div className="relative w-full max-w-[420px] rounded-[2rem] bg-white p-8 sm:p-10 shadow-[0_8px_30px_rgb(0,0,0,0.04)] z-10 page-enter">
@@ -107,7 +107,7 @@ export default function LoginPage() {
         <div className="mb-8 flex flex-col items-center text-center space-y-3">
           <BrandLogo className="mb-2" />
 
-          <div className="flex items-center gap-1.5 text-blue-600">
+          <div className="flex items-center gap-1.5 text-emerald-600">
             {selectedRole === "admin" ? <ShieldCheck size={16} /> : <User size={16} />}
             <span className="text-xs font-semibold uppercase tracking-wider">{selectedRole === "admin" ? "Admin sign-in" : "User sign-in"}</span>
           </div>
@@ -135,21 +135,21 @@ export default function LoginPage() {
               type="button"
               onClick={() => setSelectedRole("admin")}
               className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-semibold transition-all ${selectedRole === "admin"
-                ? "bg-white text-blue-600 shadow-[0_2px_10px_rgb(0,0,0,0.04)] border border-blue-100/50"
+                ? "bg-white text-emerald-600 shadow-[0_2px_10px_rgb(0,0,0,0.04)] border border-emerald-100/50"
                 : "text-slate-500 hover:text-slate-700 hover:bg-slate-100/50"
                 }`}
             >
-              <ShieldCheck size={16} className={selectedRole === "admin" ? "text-blue-500" : ""} /> Admin
+              <ShieldCheck size={16} className={selectedRole === "admin" ? "text-emerald-500" : ""} /> Admin
             </button>
             <button
               type="button"
               onClick={() => setSelectedRole("employee")}
               className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-semibold transition-all ${selectedRole === "employee"
-                ? "bg-white text-blue-600 shadow-[0_2px_10px_rgb(0,0,0,0.04)] border border-blue-100/50"
+                ? "bg-white text-emerald-600 shadow-[0_2px_10px_rgb(0,0,0,0.04)] border border-emerald-100/50"
                 : "text-slate-500 hover:text-slate-700 hover:bg-slate-100/50"
                 }`}
             >
-              <User size={16} className={selectedRole === "employee" ? "text-blue-500" : ""} /> User
+              <User size={16} className={selectedRole === "employee" ? "text-emerald-500" : ""} /> User
             </button>
           </div>
 
@@ -159,13 +159,13 @@ export default function LoginPage() {
               Email <span dir="rtl" className="text-xs font-normal text-slate-400">(ای میل)</span>
             </label>
             <div className="relative flex items-center group">
-              <Mail className="absolute left-3.5 text-slate-400 group-focus-within:text-blue-500 transition-colors" size={18} />
+              <Mail className="absolute left-3.5 text-slate-400 group-focus-within:text-emerald-500 transition-colors" size={18} />
               <input
                 id="email"
                 type="email"
                 required
                 autoComplete="username"
-                className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-4 text-sm text-slate-900 outline-none transition-all focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-4 text-sm text-slate-900 outline-none transition-all focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Email address"
@@ -179,13 +179,13 @@ export default function LoginPage() {
               Password <span dir="rtl" className="text-xs font-normal text-slate-400">(پاس ورڈ)</span>
             </label>
             <div className="relative flex items-center group">
-              <Lock className="absolute left-3.5 text-slate-400 group-focus-within:text-blue-500 transition-colors" size={18} />
+              <Lock className="absolute left-3.5 text-slate-400 group-focus-within:text-emerald-500 transition-colors" size={18} />
               <input
                 id="password"
                 type={showPassword ? "text" : "password"}
                 required
                 autoComplete="current-password"
-                className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-10 text-sm text-slate-900 outline-none transition-all focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-10 text-sm text-slate-900 outline-none transition-all focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
@@ -213,7 +213,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full rounded-xl bg-blue-600 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/20 transition-all hover:bg-blue-700 hover:shadow-blue-600/30 focus:outline-none focus:ring-4 focus:ring-blue-600/20 disabled:opacity-50"
+              className="w-full rounded-xl bg-emerald-600 py-3.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-700 hover:shadow-emerald-600/30 focus:outline-none focus:ring-4 focus:ring-emerald-600/20 disabled:opacity-50"
             >
               {isSubmitting ? "Signing in…" : "Sign in"}
             </button>
@@ -222,7 +222,7 @@ export default function LoginPage() {
 
         <div className="mt-8 text-center text-xs text-slate-500">
           <p>
-            First time here? <a href="#" className="font-semibold text-blue-600 hover:underline">Create the account</a>
+            First time here? <a href="#" className="font-semibold text-emerald-600 hover:underline">Create the account</a>
           </p>
           <p className="mt-1 opacity-70">(verified by an emailed code)</p>
         </div>
@@ -243,7 +243,7 @@ export default function LoginPage() {
                     setPassword(DEMO_PASSWORD);
                     setSelectedRole(account.role);
                   }}
-                  className="flex flex-col rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-[10px] transition-colors hover:border-blue-300 hover:bg-blue-50"
+                  className="flex flex-col rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-[10px] transition-colors hover:border-emerald-300 hover:bg-emerald-50"
                 >
                   <span className="font-semibold text-slate-900 truncate w-full">{account.email}</span>
                   <span className="capitalize text-slate-500">{account.role}</span>

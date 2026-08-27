@@ -225,13 +225,13 @@ export default function HomePage() {
       {
         name: "Lead Management",
         icon: Target,
-        href: "/admin/leads/active",
+        href: "/admin/leads?filter=active",
         description: "View and distribute incoming leads to employees.",
         color: "from-[#da8cff] to-[#9a55ff]",
         subfields: [
-          { name: "Active Leads", href: "/admin/leads/active", icon: ListChecks, badge: `${activePipelineCount}` },
-          { name: "New Leads", href: "/admin/leads/new", icon: PlusCircle, badge: `${newLeadsCount}` },
-          { name: "Closed Leads", href: "/admin/leads/closed", icon: CheckCircle2, badge: `${totals.dealCount}` },
+          { name: "Active Leads", href: "/admin/leads?filter=active", icon: ListChecks, badge: `${activePipelineCount}` },
+          { name: "New Leads", href: "/admin/leads?filter=new", icon: PlusCircle, badge: `${newLeadsCount}` },
+          { name: "Closed Leads", href: "/admin/leads?filter=closed", icon: CheckCircle2, badge: `${totals.dealCount}` },
         ]
       },
       {

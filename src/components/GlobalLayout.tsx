@@ -56,9 +56,8 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
       {
         title: "Lead Management", icon: Target,
         subItems: [
-          { title: "Active Leads", path: "/admin/leads/active", icon: ListChecks },
-          { title: "New Leads", path: "/admin/leads/new", icon: PlusCircle },
-          { title: "Closed Leads", path: "/admin/leads/closed", icon: CheckCircle2 },
+          // Active / New / Closed are filter chips inside this one workspace now.
+          { title: "Leads", path: "/admin/leads", icon: ListChecks },
           { title: "Campaigns", path: "/admin/leads/campaigns", icon: Megaphone }
         ]
       },
@@ -116,7 +115,7 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
   const userInitial = userName.charAt(0).toUpperCase();
 
   return (
-    <div className="flex h-screen bg-[#F8FAFC] overflow-hidden text-slate-800">
+    <div className="flex h-screen bg-[#e9f1f0] overflow-hidden text-[#2b3a39]">
       {pathname === "/home" && <CursorGrid />}
 
       {/* Sidebar overlay (mobile only) */}
@@ -174,7 +173,17 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
                   </Link>
                 );
               } else if (item.subItems) {
-                const hasActiveSubItem = item.subItems.some((sub) => pathname === sub.path || pathname.startsWith(sub.path + '/'));
+                // Most specific match wins. "/admin/leads" is a prefix of
+                // "/admin/leads/campaigns", so a plain startsWith would light
+                // up both rows at once.
+                const matching = item.subItems.filter(
+                  (sub) => pathname === sub.path || pathname.startsWith(sub.path + '/')
+                );
+                const bestPath = matching.reduce(
+                  (best, sub) => (sub.path.length > best.length ? sub.path : best),
+                  ""
+                );
+                const hasActiveSubItem = matching.length > 0;
                 const isExpanded = !isCollapsed && (expandedCategory === item.title || (expandedCategory === null && hasActiveSubItem));
 
                 return (
@@ -219,7 +228,7 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
                       >
                         <div className="min-h-0 flex flex-col space-y-1 ml-6 pl-3 py-1 border-l border-slate-100">
                           {item.subItems.map((sub, subIdx) => {
-                            const isSubActive = pathname === sub.path || pathname.startsWith(sub.path + '/');
+                            const isSubActive = sub.path === bestPath;
                             return (
                               <Link
                                 key={subIdx}

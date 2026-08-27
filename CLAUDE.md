@@ -309,3 +309,46 @@ See `files.md` for full tree.
   - Updated `src/lib/demo/store.ts` with seeded campaigns and `createCampaign` in-memory mutation.
   - Updated `src/lib/clientActions.ts` with `createCampaign` dispatcher.
 - **Validation**: `npm run typecheck` (0 errors) and `npm test` (31 tests passing).
+### 2026-08-27 — Unified Leads workspace + teal CRM theme
+
+**Unified workspace** — `/admin/leads` replaces the Active / New / Closed routes with one
+two-pane screen built to the approved teal design.
+- `src/components/leads/LeadsWorkspace.tsx` — 372px list panel (search, All/Today/New/Active/Closed
+  chips, Add Lead) + detail pane. Below `lg` the detail takes over the frame with a back arrow.
+- `src/components/leads/LeadDetailPane.tsx` — sticky teal identity header, 4-cell facts strip,
+  pipeline stage bar with a 6-segment track, and Follow-ups / Audit Trail / Deal Entry tabs.
+  Only the tab body scrolls. Calls the **same** client actions as `LeadDetailModal` with identical
+  payloads; that modal is untouched because 9 other routes still render it.
+- `src/components/leads/AddLeadModal.tsx` — teal rebuild of the retired `/admin/leads/new` import
+  form. All six validation rules and the full `createLead` payload preserved; the settlement block
+  unfolds when status is Closed / Won, so deal-at-creation still works.
+- `src/lib/leadBuckets.ts` — chip predicates shared by the chips, the counts and the redirects.
+  Buckets are disjoint: `UNASSIGNED_NO_CAPACITY` sits in NEW (it needs the same manual-assign
+  action) rather than in ACTIVE where the old page counted it.
+- `src/lib/leadDisplay.ts` — avatar initials + status ring colour.
+- `/admin/leads/{active,new,closed}` are now `redirect()` stubs into `?filter=…`; `/home` tiles
+  link straight to the filtered URL. The chip lives in the URL and is derived, never mirrored
+  into state.
+
+**Theme** — the app's accent ran through `emerald-*`, so the emerald ramp itself is redefined to
+the design's teal in `@theme` (`500 #4f9c99`, `600 #3f8f8a`, `700 #2f7d78`). Every page inherits
+it without a 60-file sweep. Login page `blue-*` remapped to the same ramp. Font is now Poppins.
+
+**Two pre-existing CSS bugs fixed (root cause of the "invisible UI" reports):**
+1. Element defaults (`body`, `h1`–`h6`, `a`, `input`) were declared **unlayered**. Tailwind v4 emits
+   utilities inside `@layer utilities`, and unlayered rules beat layered ones regardless of
+   specificity — so `h1 { font-size: 2.25rem }` silently overrode `class="text-base"` and
+   `a { color: teal }` overrode `class="text-white"`, making link icons invisible on teal. Now
+   wrapped in `@layer base`.
+2. The global focus rule read `outline: none; ring: 2px; …`. `ring` is a Tailwind utility name, not
+   a CSS property, so only `outline: none` applied — removing the focus indicator app-wide.
+   Rewritten with real `outline` properties.
+
+**Motion** — `lead-pane-in` (detail slides in left→right, replayed per lead via `key`),
+staggered `lead-row-in`, `lead-tab-in` crossfade, `stage-dot-in`. All 220–420ms, transform/opacity
+only, and fully disabled under `prefers-reduced-motion`.
+
+- **Validation**: `npm run typecheck` (0 errors), `npm test` (31 pass), `npm run build` (31 routes),
+  `eslint src` unchanged at 11 pre-existing errors (0 new). Verified in a real browser at
+  1440 / 768 / 390 — no horizontal overflow; create-lead, follow-up, and stage-change round-trips
+  all confirmed against the demo store.

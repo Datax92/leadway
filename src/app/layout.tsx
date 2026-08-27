@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans } from "next/font/google";
+import { Poppins } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 import { DemoBanner } from "@/components/DemoBanner";
 import { GlobalLayout } from "@/components/GlobalLayout";
 
-const jakarta = Plus_Jakarta_Sans({
+// Poppins is the typeface the approved teal design is drawn in. The CSS
+// variable keeps its old name so every existing `--font-jakarta` reference
+// in globals.css resolves without a sweep through the stylesheet.
+const jakarta = Poppins({
   variable: "--font-jakarta",
-  weight: ["400", "500", "600", "700", "800"],
+  weight: ["300", "400", "500", "600", "700"],
   subsets: ["latin"],
   display: "swap",
 });
