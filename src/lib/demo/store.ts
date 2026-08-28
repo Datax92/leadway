@@ -7,6 +7,8 @@ import type { EmployeeData } from '@/hooks/useEmployees';
 import type { ReceivableRecord } from '@/hooks/useReceivables';
 import type { AccountRecord } from '@/hooks/useAccounts';
 import type { CampaignRecord } from '@/hooks/useCampaigns';
+import type { AttendanceRecord } from '@/hooks/useAttendance';
+import { isValidIp, normalizeIp, type AttendanceStatus } from '@/lib/attendance';
 import type { LeadStatus } from '@/lib/leadStatus';
 import { ADMIN_ASSIGN_WINDOW_MS, MIN_PRIORITY, MAX_PRIORITY } from '@/lib/constants/distribution';
 import { startOfKarachiDay, karachiDayKey, karachiMonthKey } from '@/lib/dates';
@@ -126,6 +128,9 @@ export interface DemoKpiMonth extends KpiCounts {
 
 interface DemoState {
   employees: EmployeeData[];
+  attendance: AttendanceRecord[];
+  /** Mirrors config/attendance.officeIps. */
+  officeIps: string[];
   /** uid -> monthKey -> counters. */
   kpiMonths: Record<string, Record<string, DemoKpiMonth>>;
   leads: Lead[];
@@ -193,6 +198,60 @@ function seed(): DemoState {
     }
 
     kpiMonths[employee.uid] = months;
+  }
+
+  // A month of attendance, so the card and the rate are not empty on a first
+  // look. Shaped like real days: in around 9, out around 7, the odd short day,
+  // Sundays off, and one employee mostly remote.
+  // Keyed off the Karachi calendar, not the server's. Seeding by UTC days
+  // means that between 19:00 and midnight UTC the "today" the app asks for
+  // does not exist in the seed, and the card renders an empty day.
+  const attendance: AttendanceRecord[] = [];
+  const attendanceMonth = karachiMonthKey();
+  const todayNumber = Number(karachiDayKey().slice(-2));
+  const [seedYear, seedMonth] = attendanceMonth.split('-').map(Number);
+
+  for (const employee of employees) {
+    const remoteLeaning = employee.uid === 'demo-emp-3';
+
+    for (let day = 1; day <= todayNumber; day++) {
+      if (new Date(Date.UTC(seedYear, seedMonth - 1, day)).getUTCDay() === 0) continue; // Sunday.
+
+      // A couple of absences a month keeps the rate honest rather than 100%.
+      if (day % 11 === 0) continue;
+
+      const short = day % 7 === 0;
+      // Karachi is UTC+5, so 09:xx local is 04:xx UTC.
+      const plannedIn = new Date(Date.UTC(seedYear, seedMonth - 1, day, 4, 5 + (day % 25)));
+      const plannedOut = new Date(
+        Date.UTC(seedYear, seedMonth - 1, day, short ? 8 : 14, (day * 7) % 60)
+      );
+
+      // Neither end may be in the future — a demo that shows tomorrow's
+      // check-out is worse than one that shows a short day. When the sample
+      // working hours have not arrived yet (the demo is being viewed at 2am),
+      // today is backdated a few hours so the card still demonstrates itself.
+      const nowMs = Date.now();
+      const lastAt = new Date(Math.min(plannedOut.getTime(), nowMs));
+      const firstAt = new Date(
+        Math.min(plannedIn.getTime(), lastAt.getTime() - 3 * 3_600_000)
+      );
+      if (lastAt.getTime() <= firstAt.getTime()) continue;
+
+      const dayKey = `${attendanceMonth}-${String(day).padStart(2, '0')}`;
+
+      attendance.push({
+        id: `${employee.uid}_${dayKey}`,
+        uid: employee.uid,
+        dayKey,
+        monthKey: attendanceMonth,
+        firstActionAt: ts(firstAt),
+        lastActionAt: ts(lastAt),
+        workedMinutes: Math.floor((lastAt.getTime() - firstAt.getTime()) / 60_000),
+        network: remoteLeaning && day % 3 === 0 ? 'REMOTE' : 'OFFICE',
+        lastIp: remoteLeaning && day % 3 === 0 ? '203.0.113.42' : '198.51.100.7',
+      });
+    }
   }
 
   const mk = (
@@ -417,7 +476,7 @@ function seed(): DemoState {
     },
   ];
 
-  return { employees, kpiMonths, leads, followUps, events, deals, expenses, notifications, receivables, committee, investments, capitalInvestments, personalExpenses, campaigns };
+  return { employees, kpiMonths, attendance, officeIps: ['198.51.100.7'], leads, followUps, events, deals, expenses, notifications, receivables, committee, investments, capitalInvestments, personalExpenses, campaigns };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -820,6 +879,97 @@ export const demo = {
     ).length;
     emit();
     return ok({ openLeads });
+  },
+
+  /**
+   * The demo mirror of the attendance heartbeat.
+   *
+   * Opens today on the first call and moves the closing time on every later
+   * one, exactly as the server action does. There is no IP in demo mode, so
+   * the network is fixed to OFFICE rather than pretending to have checked.
+   */
+  recordAttendancePing(uid: string): Result<{ dayKey: string }> {
+    // Not named `now` — that shadows the module's `now()` timestamp helper.
+    const at = new Date();
+    const dayKey = karachiDayKey(at);
+    const id = `${uid}_${dayKey}`;
+    const existing = state.attendance.find((r) => r.id === id);
+
+    if (existing) {
+      state.attendance = state.attendance.map((record) =>
+        record.id === id
+          ? {
+              ...record,
+              lastActionAt: now(),
+              workedMinutes: Math.max(
+                0,
+                Math.floor((Date.now() - (record.firstActionAt?.toMillis?.() ?? Date.now())) / 60_000)
+              ),
+            }
+          : record
+      );
+    } else {
+      state.attendance = [
+        ...state.attendance,
+        {
+          id,
+          uid,
+          dayKey,
+          monthKey: karachiMonthKey(at),
+          firstActionAt: now(),
+          lastActionAt: now(),
+          workedMinutes: 0,
+          network: 'OFFICE',
+          lastIp: '198.51.100.7',
+        },
+      ];
+    }
+
+    emit();
+    return ok({ dayKey });
+  },
+
+  setAttendanceOverride(
+    uid: string,
+    dayKey: string,
+    status: AttendanceStatus | null,
+    note?: string
+  ): Result {
+    const id = `${uid}_${dayKey}`;
+    const existing = state.attendance.find((r) => r.id === id);
+
+    if (existing) {
+      state.attendance = state.attendance.map((record) =>
+        record.id === id
+          ? { ...record, overrideStatus: status ?? undefined, overrideNote: note || undefined }
+          : record
+      );
+    } else {
+      state.attendance = [
+        ...state.attendance,
+        {
+          id, uid, dayKey, monthKey: dayKey.slice(0, 7),
+          overrideStatus: status ?? undefined, overrideNote: note || undefined,
+        },
+      ];
+    }
+    emit();
+    return ok(undefined);
+  },
+
+  getAttendanceConfig(): Result<{ officeIps: string[]; yourIp: string }> {
+    // Demo mode has no request to inspect, so this reports the seeded office
+    // address rather than inventing one the admin might then trust.
+    return ok({ officeIps: state.officeIps, yourIp: '198.51.100.7' });
+  },
+
+  setAttendanceConfig(officeIps: string[]): Result<{ officeIps: string[] }> {
+    for (const ip of officeIps) {
+      if (!isValidIp(ip)) return fail(`"${ip}" is not a valid IP address.`);
+    }
+    state.officeIps = Array.from(new Set(officeIps.map(normalizeIp).filter(Boolean)));
+    emit();
+    return ok({ officeIps: state.officeIps });
   },
 
   markNotificationRead(id: string): Result {

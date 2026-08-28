@@ -13,6 +13,15 @@ import { addCommitteeRecord as _addCommitteeRecord, addInvestmentRecord as _addI
 import { createEmployee as _createEmployee, updateEmployee as _updateEmployee, setEmployeePriority as _setEmployeePriority, setEmployeeAutoPriority as _setEmployeeAutoPriority, setEmployeeTargets as _setEmployeeTargets, recalculateEmployeePriorities as _recalculateEmployeePriorities, disableEmployee as _disableEmployee, enableEmployee as _enableEmployee, type PriorityChange } from '@/app/actions/employees';
 import type { KpiTargets } from '@/lib/kpi';
 import { createCampaign as _createCampaign, type CreateCampaignInput } from '@/app/actions/campaigns';
+import {
+  recordAttendancePing as _recordAttendancePing,
+  setAttendanceOverride as _setAttendanceOverride,
+  getAttendanceConfig as _getAttendanceConfig,
+  setAttendanceConfig as _setAttendanceConfig,
+  type AttendanceConfig,
+  type AttendancePingResult,
+} from '@/app/actions/attendance';
+import type { AttendanceStatus } from '@/lib/attendance';
 import { markNotificationRead as _markNotificationRead, markAllNotificationsRead as _markAllNotificationsRead } from '@/app/actions/notifications';
 import { getMonitoringConfig as _getMonitoringConfig, setNoFollowUpHours as _setNoFollowUpHours, type MonitoringConfig } from '@/app/actions/config';
 import { DEFAULT_NO_FOLLOWUP_HOURS } from '@/lib/constants/monitoring';
@@ -202,6 +211,37 @@ export async function disableEmployee(token: string, uid: string): Promise<Actio
 export async function enableEmployee(token: string, uid: string): Promise<ActionResult> {
   if (IS_DEMO) return demo.setEmployeeStatus(uid, 'ACTIVE') as ActionResult;
   return _enableEmployee(token, uid);
+}
+
+export async function recordAttendancePing(token: string): Promise<ActionResult<AttendancePingResult>> {
+  if (IS_DEMO) return demo.recordAttendancePing(actor().uid) as ActionResult<AttendancePingResult>;
+  return _recordAttendancePing(token);
+}
+
+export async function setAttendanceOverride(
+  token: string,
+  uid: string,
+  dayKey: string,
+  status: AttendanceStatus | null,
+  note?: string
+): Promise<ActionResult> {
+  if (IS_DEMO) return demo.setAttendanceOverride(uid, dayKey, status, note);
+  return _setAttendanceOverride(token, uid, dayKey, status, note);
+}
+
+export async function getAttendanceConfig(
+  token: string
+): Promise<ActionResult<AttendanceConfig & { yourIp: string }>> {
+  if (IS_DEMO) return demo.getAttendanceConfig();
+  return _getAttendanceConfig(token);
+}
+
+export async function setAttendanceConfig(
+  token: string,
+  officeIps: string[]
+): Promise<ActionResult<AttendanceConfig>> {
+  if (IS_DEMO) return demo.setAttendanceConfig(officeIps);
+  return _setAttendanceConfig(token, officeIps);
 }
 
 export async function markNotificationRead(token: string, id: string): Promise<ActionResult> {

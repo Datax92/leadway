@@ -63,3 +63,22 @@ export function parseMoney(input: unknown): number {
   }
   return Math.round(value * 100) / 100;
 }
+
+/**
+ * Compact money for dashboard panels — `PKR 5.9M`, `PKR 740.2K`.
+ *
+ * Deliberately separate from `formatMoney`: a ledger must show the exact
+ * figure, but a portfolio bar that reads "Rs 15,444,500" crowds out the bar it
+ * is labelling. Only ever used where the precise number is available elsewhere.
+ */
+export function formatCompactMoney(amount: number | null | undefined): string {
+  const value = Number(amount);
+  if (!Number.isFinite(value)) return 'PKR 0';
+
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '-' : '';
+
+  if (abs >= 1_000_000) return `${sign}PKR ${(abs / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${sign}PKR ${(abs / 1_000).toFixed(1)}K`;
+  return `${sign}PKR ${Math.round(abs)}`;
+}

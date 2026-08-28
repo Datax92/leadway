@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/distribution.test.ts src/lib/money.test.ts src/lib/kpi.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/distribution.test.ts src/lib/money.test.ts src/lib/kpi.test.ts src/lib/attendance.test.ts",
     "check": "npm run typecheck && npm run test && npm run lint",
     "check-auth": "node --env-file=.env.local --experimental-strip-types scripts/check-auth.mts",
     "set-admin-role": "node --env-file=.env.local --experimental-strip-types scripts/set-admin-role.mts",

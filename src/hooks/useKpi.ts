@@ -12,6 +12,7 @@ import {
   MONTH_SHORT_LABELS,
   monthKey,
   parseMonthKey,
+  overallAttainment,
   readAllKpis,
   sumCounts,
   ytdTargets,
@@ -39,8 +40,13 @@ export interface KpiSummary {
   ytdTargets: KpiTargets;
   mtdReadings: KpiReading[];
   ytdReadings: KpiReading[];
-  /** One entry per month of the current year, January first. */
+  /** All twelve months of the current year, January first; future months zero. */
   byMonth: MonthlyPoint[];
+  /** Weighted, uncapped attainment across the three KPIs. 1 = on target. */
+  mtdOverall: number;
+  ytdOverall: number;
+  /** The year these figures cover. */
+  year: number;
   /** Year-to-date revenue by deal category. */
   portfolio: Record<string, number>;
   loading: boolean;
@@ -158,9 +164,10 @@ export function useTeamKpi(enabled: boolean): KpiSummary & { headcount: number }
                 registrations:
                   total.registrations + (Number(own.registrations) || DEFAULT_KPI_TARGETS.registrations),
                 meetings: total.meetings + (Number(own.meetings) || DEFAULT_KPI_TARGETS.meetings),
+                revenue: total.revenue + (Number(own.revenue) || DEFAULT_KPI_TARGETS.revenue),
               };
             },
-            { connects: 0, registrations: 0, meetings: 0 }
+            { connects: 0, registrations: 0, meetings: 0, revenue: 0 }
           )
         );
 
@@ -218,8 +225,9 @@ export function useTeamKpi(enabled: boolean): KpiSummary & { headcount: number }
           registrations:
             total.registrations + (employee.targets?.registrations ?? DEFAULT_KPI_TARGETS.registrations),
           meetings: total.meetings + (employee.targets?.meetings ?? DEFAULT_KPI_TARGETS.meetings),
+          revenue: total.revenue + (employee.targets?.revenue ?? DEFAULT_KPI_TARGETS.revenue),
         }),
-        { connects: 0, registrations: 0, meetings: 0 }
+        { connects: 0, registrations: 0, meetings: 0, revenue: 0 }
       );
     }
     return teamTargets ?? undefined;
@@ -252,7 +260,10 @@ function useSummary(
 
     // Several employees can contribute a document for the same month, so this
     // sums by key rather than assuming one document per month.
-    const byMonth: MonthlyPoint[] = Array.from({ length: monthsElapsed }, (_, index) => {
+    // All twelve months, not just the elapsed ones: the year chart in the
+    // design runs Jan–Dec, and a chart that grew a column each month would
+    // rescale its bars every four weeks.
+    const byMonth: MonthlyPoint[] = Array.from({ length: 12 }, (_, index) => {
       const key = monthKey(year, index + 1);
       return {
         monthKey: key,
@@ -280,6 +291,9 @@ function useSummary(
       ytdTargets: yearTargets,
       mtdReadings: readAllKpis(mtd, effectiveTargets),
       ytdReadings: readAllKpis(ytd, yearTargets),
+      mtdOverall: overallAttainment(mtd, effectiveTargets),
+      ytdOverall: overallAttainment(ytd, yearTargets),
+      year,
       byMonth,
       portfolio,
       loading,

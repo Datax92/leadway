@@ -30,14 +30,17 @@ export interface RecalcResult {
 
 /** Targets are the denominator of every KPI, so a missing one falls back. */
 export function normalizeTargets(input: Partial<KpiTargets> | undefined): KpiTargets {
-  const pick = (value: unknown, fallback: number) => {
+  // Revenue targets are in rupees, so they need a far higher ceiling than a
+  // count of calls — one shared cap would silently clamp every money target.
+  const pick = (value: unknown, fallback: number, max = 100_000) => {
     const n = Math.floor(Number(value));
-    return Number.isFinite(n) && n > 0 ? Math.min(n, 100_000) : fallback;
+    return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
   };
   return {
     connects: pick(input?.connects, DEFAULT_KPI_TARGETS.connects),
     registrations: pick(input?.registrations, DEFAULT_KPI_TARGETS.registrations),
     meetings: pick(input?.meetings, DEFAULT_KPI_TARGETS.meetings),
+    revenue: pick(input?.revenue, DEFAULT_KPI_TARGETS.revenue, 1_000_000_000),
   };
 }
 

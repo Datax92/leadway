@@ -521,3 +521,70 @@ Connects — the threshold cannot be verified after the fact.
   1:05 reads "Not a connect", at 1:10 "Counts as a connect", the saved entry carries a
   Connect badge, a second same-day follow-up is refused, and cutting an employee's
   targets and recalculating moved two people in the lane.
+
+### 2026-08-29 — Day End Report to the reference + attendance made real
+
+**The dashboard is now the approved design**, not an approximation of it:
+"Hi {name}" over "Day End Report", the teal Attendance bar with Check In /
+Check Out / Total Working hr, MTD and YTD attainment tiles beside it, KPI–MTD
+donuts, a grouped KPI–YTD chart with a legend and year pill, Target Achieved,
+and Current Portfolio with letter badges and a total. `components/dashboard/
+dayEndChrome.tsx` holds the primitives; every colour in `TEAL` is sampled from
+the reference rather than guessed.
+
+Two display rules worth keeping:
+- A donut clamps its **arc** at one full circle but prints the real number, so
+  310% reads 310% over a complete ring. A ring that wrapped twice would be
+  indistinguishable from 100%.
+- The bar chart's y-axis rounds to a "nice" ceiling (0 / 125 / 250), reserves
+  14px of headroom so the top label is not clipped, and runs Jan–Dec always —
+  a chart that grew a column each month would rescale itself every four weeks.
+
+`formatCompactMoney` (`PKR 5.9M`) is used on the portfolio rows only; the exact
+figure would crowd out the bar it labels and lives on the deals ledger anyway.
+
+**Attendance is now real, and is not a "Mark Present" button.** That was the
+explicit design constraint: a self-service check-in can be tapped from bed, so
+the feature would have been theatre.
+
+- **Presence is derived.** A heartbeat (`recordAttendancePing`, on load then
+  every 5 minutes) opens the day on first activity and moves the closing time.
+  Check In, Check Out and total hours are therefore *observed*. There is no
+  control to press and nothing to falsify except by actually being at work.
+- **Location comes from the network, checked server-side.** The office's public
+  IP is compared against the request's own address in the Server Action. A
+  browser-side check would be bypassed in seconds. `x-forwarded-for` is read
+  **first-entry-first** — the last hop is the platform proxy, identical for
+  every employee, so using it would make every day read the same.
+- **Unconfigured is not the same as remote.** An empty allow-list reports
+  `UNKNOWN` ("Unverified"), because a month of "Remote" must be
+  distinguishable from a setting nobody has filled in.
+- **Admin sets it in Settings → Office network**, with a "Use my current IP"
+  button (the server reports what it sees), several addresses for a backup
+  line, and validation that rejects `256.x`, leading zeros and text.
+- Half days count as **half** in the attendance rate; counting them whole would
+  let a month of two-hour appearances read as perfect attendance.
+- `setAttendanceOverride` lets an admin correct a day (leave, client visit).
+  The override is stored **beside** the observed times, never over them.
+
+Firestore: `attendance/{uid}_{YYYY-MM-DD}`, read-scoped to self or admin,
+server-write only.
+
+**Schema:** `KpiTargets` gained `revenue` (monthly, default PKR 3,000,000) —
+the denominator of Target Achieved. It is deliberately outside `KPI_METRICS`:
+the three metrics measure activity and carry the score weights, this measures
+the money they produced. `normalizeTargets` needed a per-field ceiling as a
+result; one shared 100,000 cap silently clamped every money target.
+
+**Fixed while building:** the demo attendance seed keyed off UTC days, so
+between 19:00 and midnight UTC the "today" the app asks for did not exist in
+the seed and the card rendered empty. Now keyed off the Karachi calendar, with
+neither end of a day allowed to fall in the future.
+
+- **Validation**: `typecheck` 0 errors, `test` 97/97 (67 → 97; 30 new covering
+  proxy-header parsing, the IPv4-mapped IPv6 form, unconfigured-vs-remote,
+  half-day weighting and the hours arithmetic), `build` 33 routes, `eslint src`
+  unchanged at 7 pre-existing errors. Verified in Chromium at 1600: no
+  horizontal overflow, zero console errors, the attendance card renders
+  observed times with an Office badge, an invalid office IP is rejected and a
+  valid one saves.

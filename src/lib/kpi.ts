@@ -39,7 +39,16 @@ export const KPI_METRIC_LABELS: Record<KpiMetric, string> = {
   meetings: 'Meeting',
 };
 
-export type KpiTargets = Record<KpiMetric, number>;
+export type KpiTargets = Record<KpiMetric, number> & {
+  /**
+   * Monthly revenue target, in rupees. Drives the "Target Achieved" panel.
+   *
+   * Deliberately not one of KPI_METRICS: the three metrics measure activity
+   * and are the ones with donuts and weights, while this measures the money
+   * those activities produced.
+   */
+  revenue: number;
+};
 
 /**
  * Company-wide starting targets, per employee per month.
@@ -52,6 +61,7 @@ export const DEFAULT_KPI_TARGETS: KpiTargets = {
   connects: 200,
   registrations: 8,
   meetings: 20,
+  revenue: 3_000_000,
 };
 
 /**
@@ -192,7 +202,24 @@ export function ytdTargets(targets: KpiTargets, monthsElapsed: number): KpiTarge
     connects: targets.connects * months,
     registrations: targets.registrations * months,
     meetings: targets.meetings * months,
+    revenue: targets.revenue * months,
   };
+}
+
+/**
+ * The headline "how am I doing overall" figure, as a fraction.
+ *
+ * The same weighted blend as `kpiScore` but **uncapped**, because this one is
+ * read by a person rather than used to rank a lane: someone at 240% should see
+ * 240%, while the ranking score deliberately caps each metric so one runaway
+ * number cannot buy a top slot (see KPI_ATTAINMENT_CAP).
+ */
+export function overallAttainment(counts: KpiCounts, targets: KpiTargets): number {
+  let weighted = 0;
+  for (const metric of KPI_METRICS) {
+    weighted += attainment(counts[metric], targets[metric]) * KPI_WEIGHTS[metric];
+  }
+  return weighted;
 }
 
 /**

@@ -65,6 +65,16 @@ service cloud.firestore {
       }
     }
 
+    // Attendance. An employee reads only their own days; the admin reads the
+    // whole team. Written only by the server, which decides the office/remote
+    // label from the request's own IP — a client-writable record would make
+    // the whole feature meaningless.
+    match /attendance/{recordId} {
+      allow read: if isAdmin()
+        || (isEmployee() && resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+
     match /campaigns/{campaignId} {
       allow read: if signedIn();
       allow write: if false;
