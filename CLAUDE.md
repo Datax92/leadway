@@ -22,15 +22,21 @@ Lead Management & CRM for Meta Ads intake, fair employee distribution, immutable
 ## Key business rules (do not deviate without sign-off)
 
 - New leads → Admin **5-min** manual assign window → auto-distribution (priority + **8-lead rotation**)
-- Assigned employee → **10-min** accept window → reassign + red flag on miss
+- Assigned employee → **5-min** accept window → cascade down the priority lane + red flag on miss
+- The **last employee in the lane is force-accepted** — no window, cannot decline
+- **Admin assign / reassign / create-with-assignee are force accepts** — straight to ACCEPTED, no timer
+- Employee priority scale is **1–10** (1 = front of the lane)
 - Follow-ups are append-only (no edit/delete)
 
 ## Lead Distribution & Acceptance Workflow
 
 - **5-minute Admin Window**: New leads sit in the Admin Dashboard for exactly 5 minutes allowing for manual assignment.
-- **Auto-Distribution**: If unassigned after 5 minutes, the system auto-assigns the lead to active employees using Priority sorting (Priority 1 -> 3) and an **8-lead rotation logic** (after 8 consecutive leads, the next employee is selected).
-- **10-minute Acceptance Window**: The assigned employee has 10 minutes to click "Accept". If they fail to accept, the lead is immediately reassigned to the next highest-priority active employee.
-- **Red Flags**: If an employee misses the 10-minute window, the system records a `missedLeadsCount` increment and sends a detailed `RED_FLAG` notification with the lead and employee details to the admin.
+- **Auto-Distribution**: If unassigned after 5 minutes, the system auto-assigns the lead to active employees using Priority sorting (1 -> 10) and an **8-lead rotation logic** (after 8 consecutive leads, the next employee is selected). Rotation governs incoming volume only.
+- **5-minute Acceptance Window**: The assigned employee has 5 minutes to click "Accept". On a miss the lead cascades strictly down the priority lane, skipping anyone who already let it expire (`resolveCascadeAssignee`).
+- **Forced accept floor**: when one candidate remains — or everyone has had a turn — that employee (the lowest active priority) takes the lead with **no window and no way to decline**. A lead cannot reach `UNASSIGNED_NO_CAPACITY` while an active roster exists.
+- **Admin actions bypass the lane**: assign, reassign, and create-with-assignee write `ACCEPTED` immediately. Only automatic distribution offers a window.
+- **Manual entry splits by date**: created today → joins the lane; backdated before the start of the Karachi business day → historical backfill, stays parked for the admin.
+- **Red Flags**: If an employee misses the accept window, the system records a `missedLeadsCount` increment and sends a detailed `RED_FLAG` notification with the lead and employee details to the admin.
 - **Manual Reassignment Rules**: Admins can manually reassign leads at any time via the Admin dashboard, provided the lead is not in a Closed status ("Closed Won", "Closed Lost", "Not Interested"). Closed leads cannot be reassigned.
 - Follow-ups are append-only (no edit/delete)
 - Employees see only their own leads (enforced in rules + server actions)
