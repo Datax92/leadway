@@ -62,6 +62,13 @@ export interface FollowUpRecord {
   message: string;
   callMade: boolean;
   callCount?: number;
+  /** Self-reported call length. Decides `connect` — see lib/kpi. */
+  durationSeconds?: number;
+  /** Computed server-side from the duration; never trusted from a client. */
+  connect?: boolean;
+  meetingHeld?: boolean;
+  /** `YYYY-MM-DD` in Karachi — backs the one-per-lead-per-day rule. */
+  dayKey?: string;
   whatsappNote?: string | null;
   occurredAt?: FirestoreTimestamp;
   createdAt?: FirestoreTimestamp;

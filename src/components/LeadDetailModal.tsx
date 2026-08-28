@@ -11,6 +11,8 @@ import { whatsAppUrl, telUrl, formatPhone } from "@/lib/phone";
 import { formatMoney } from "@/lib/money";
 import { ACCEPT_WINDOW_MINUTES } from "@/lib/constants/distribution";
 import { formatBusinessDate, formatBusinessDateTime } from "@/lib/dates";
+import { CONNECT_MIN_SECONDS, formatDuration, isConnect } from "@/lib/kpi";
+import { DEFAULT_DEAL_CATEGORY } from "@/lib/constants/deals";
 import {
   Phone,
   Mail,
@@ -498,7 +500,13 @@ function FollowUpsTab({
   const [message, setMessage] = useState("");
   const [callMade, setCallMade] = useState(false);
   const [callCount, setCallCount] = useState("1");
+  const [callMinutes, setCallMinutes] = useState("");
+  const [callSeconds, setCallSeconds] = useState("");
+  const [meetingHeld, setMeetingHeld] = useState(false);
   const [whatsappNote, setWhatsappNote] = useState("");
+
+  const durationSeconds = (Number(callMinutes) || 0) * 60 + (Number(callSeconds) || 0);
+  const willCount = callMade && isConnect(durationSeconds);
   const [busy, setBusy] = useState(false);
   const closed = isTerminal(lead.status);
 
@@ -513,6 +521,8 @@ function FollowUpsTab({
         message: message.trim(),
         callMade,
         callCount: Number(callCount) || 1,
+        durationSeconds,
+        meetingHeld,
         whatsappNote: whatsappNote.trim(),
       });
 
@@ -587,8 +597,8 @@ function FollowUpsTab({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
                 <input
                   type="checkbox"
@@ -598,6 +608,17 @@ function FollowUpsTab({
                 />
                 <span>Phone Call Made</span>
               </label>
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={meetingHeld}
+                  onChange={(e) => setMeetingHeld(e.target.checked)}
+                  className="h-4 w-4 rounded text-emerald-600 focus:ring-emerald-500/20"
+                />
+                <span>Meeting Held</span>
+              </label>
+
               {callMade && (
                 <div className="flex items-center gap-1 text-xs text-slate-600">
                   <span>Count:</span>
@@ -613,15 +634,50 @@ function FollowUpsTab({
               )}
             </div>
 
-            <div className="space-y-1">
-              <input
-                type="text"
-                value={whatsappNote}
-                onChange={(e) => setWhatsappNote(e.target.value)}
-                placeholder="Optional WhatsApp reference note..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-xs font-normal text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/10"
-              />
-            </div>
+            {callMade && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-slate-200 pt-3">
+                <span className="text-xs font-semibold text-slate-700">Call duration *</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="240"
+                  value={callMinutes}
+                  onChange={(e) => setCallMinutes(e.target.value)}
+                  placeholder="0"
+                  aria-label="Call duration minutes"
+                  className="w-14 rounded-lg border border-slate-200 bg-white py-1 text-center text-xs font-bold"
+                />
+                <span className="text-xs text-slate-500">min</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="59"
+                  value={callSeconds}
+                  onChange={(e) => setCallSeconds(e.target.value)}
+                  placeholder="00"
+                  aria-label="Call duration seconds"
+                  className="w-14 rounded-lg border border-slate-200 bg-white py-1 text-center text-xs font-bold"
+                />
+                <span className="text-xs text-slate-500">sec</span>
+                <span
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                    willCount ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
+                  }`}
+                >
+                  {willCount
+                    ? "Counts as a connect"
+                    : `Under ${formatDuration(CONNECT_MIN_SECONDS)} — not a connect`}
+                </span>
+              </div>
+            )}
+
+            <input
+              type="text"
+              value={whatsappNote}
+              onChange={(e) => setWhatsappNote(e.target.value)}
+              placeholder="Optional WhatsApp reference note..."
+              className="mt-3 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-xs font-normal text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10"
+            />
           </div>
 
           <div className="flex justify-end gap-2.5 pt-2">
@@ -665,12 +721,16 @@ function FollowUpsTab({
 
               <p className="mt-2.5 whitespace-pre-wrap text-xs text-slate-800 leading-relaxed font-normal">{fu.message}</p>
 
-              {(fu.callMade || fu.whatsappNote) && (
+              {(fu.callMade || fu.meetingHeld || fu.whatsappNote) && (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {fu.callMade && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
                       <PhoneCall size={11} className="text-emerald-700" />
-                      <span>Phone Call{fu.callCount && fu.callCount > 1 ? ` (${fu.callCount}×)` : ""}</span>
+                      <span>
+                        Phone Call{fu.callCount && fu.callCount > 1 ? ` (${fu.callCount}×)` : ""}
+                        {fu.durationSeconds ? ` · ${formatDuration(fu.durationSeconds)}` : ""}
+                        {fu.connect ? " · Connect" : ""}
+                      </span>
                     </span>
                   )}
                   {fu.whatsappNote && (
@@ -780,6 +840,7 @@ function DealEntryForm({
   const [amountReceived, setAmountReceived] = useState("");
   const [payableAmount, setPayableAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<string>("Cash");
+  const [dealCategory, setDealCategory] = useState<string>(DEFAULT_DEAL_CATEGORY);
   const [dealDate, setDealDate] = useState(todayInputValue());
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
@@ -806,6 +867,7 @@ function DealEntryForm({
         amountReceived: Number(amountReceived),
         payableAmount: Number(payableAmount),
         paymentMethod,
+        dealCategory,
         dealDate,
         notes,
       });

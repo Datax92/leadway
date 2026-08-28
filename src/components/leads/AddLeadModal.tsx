@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { createLead } from "@/lib/clientActions";
 import { LEAD_STATUS_LABELS, type LeadStatus } from "@/lib/leadStatus";
 import { PAYMENT_METHODS } from "@/lib/constants";
+import { DEAL_CATEGORIES, DEFAULT_DEAL_CATEGORY } from "@/lib/constants/deals";
 import type { EmployeeData } from "@/hooks/useEmployees";
 import { UserPlus, X, User, Workflow, Clock, Plus, Sparkles, AlertTriangle, DollarSign } from "lucide-react";
 
@@ -70,6 +71,7 @@ export function AddLeadModal({
   const [dealPayable, setDealPayable] = useState("");
   const [dealMethod, setDealMethod] = useState<string>(PAYMENT_METHODS[0] ?? "Cash");
   const [dealDate, setDealDate] = useState("");
+  const [dealCategory, setDealCategory] = useState<string>(DEFAULT_DEAL_CATEGORY);
   const [dealNotes, setDealNotes] = useState("");
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -188,6 +190,7 @@ export function AddLeadModal({
               amountReceived: Number(dealReceived) || 0,
               payableAmount: Number(dealPayable) || 0,
               paymentMethod: dealMethod,
+              dealCategory,
               dealDate: dealDate || new Date().toISOString().slice(0, 10),
               notes: dealNotes.trim() || undefined,
             }
@@ -434,6 +437,20 @@ export function AddLeadModal({
                     onChange={(e) => setDealDate(e.target.value)}
                     className={INPUT_CLASS}
                   />
+                </label>
+                <label className={FIELD_LABEL_CLASS}>
+                  <span>Portfolio Category</span>
+                  <select
+                    value={dealCategory}
+                    onChange={(e) => setDealCategory(e.target.value)}
+                    className={`${INPUT_CLASS} cursor-pointer`}
+                  >
+                    {DEAL_CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label className={`${FIELD_LABEL_CLASS} sm:col-span-2`}>
                   <span>Deal Notes</span>

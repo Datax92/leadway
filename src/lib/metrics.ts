@@ -21,6 +21,12 @@ export interface EmployeeMetrics {
   priority: number;
   status: 'ACTIVE' | 'DISABLED';
   jobTitle: string;
+  /** Monthly KPI targets. Absent on records predating the KPI module. */
+  targets?: EmployeeData['targets'];
+  /** False once an admin has pinned the priority by hand. */
+  autoPriority?: boolean;
+  /** 0–1, from the last KPI recalculation. */
+  kpiScore?: number;
   createdAt?: EmployeeData['createdAt'];
 
   assigned: number;
@@ -93,6 +99,9 @@ export function buildEmployeeMetrics(
       priority: employee.priority,
       status: employee.status,
       jobTitle: employee.jobTitle,
+      targets: employee.targets,
+      autoPriority: employee.autoPriority,
+      kpiScore: employee.kpiScore,
       createdAt: employee.createdAt,
 
       assigned: own.length,

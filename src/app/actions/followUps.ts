@@ -3,12 +3,24 @@
 import { adminDb } from "@/lib/firebase/server";
 import { verifyAuth } from "@/lib/firebase/serverAuth";
 import { runAction, UserFacingError, type ActionResult } from "@/lib/actionResult";
+import { karachiDayKey, karachiMonthKey } from "@/lib/dates";
+import { isConnect, normalizeDurationSeconds } from "@/lib/kpi";
 import { FieldValue, Transaction } from "firebase-admin/firestore";
 
 export interface FollowUpInput {
   message: string;
   callMade: boolean;
   callCount?: number;
+  /**
+   * How long the call lasted, in seconds, as typed by the employee.
+   *
+   * There is no telephony integration — nothing in this system can observe a
+   * real call — so this is self-reported, and the Connect rule below is only
+   * as honest as the person entering it.
+   */
+  durationSeconds?: number;
+  /** Whether a meeting actually took place during this contact. */
+  meetingHeld?: boolean;
   whatsappNote?: string;
   /** ISO datetime — lets an employee log a call they made earlier (FR-15). */
   occurredAt?: string;
@@ -21,12 +33,21 @@ export interface FollowUpInput {
  * deliberately no update or delete action anywhere in this codebase, and the
  * Security Rules deny both for every role including admin — BR-13/BR-14 make
  * that a two-layer guarantee. Corrections are made by adding a new entry.
+ *
+ * Two rules layered on top of that:
+ *
+ *  - A call counts as a **Connect** only at CONNECT_MIN_SECONDS or longer. The
+ *    flag is computed here from the duration and never read from the client,
+ *    so the KPI cannot be inflated by a crafted request.
+ *  - An employee may log **one follow-up per lead per calendar day**. Admins
+ *    are exempt, because an admin correcting or back-filling a record is a
+ *    different act from an employee padding their activity count.
  */
 export async function addFollowUp(
   token: string,
   leadId: string,
   input: FollowUpInput
-): Promise<ActionResult<{ followUpId: string }>> {
+): Promise<ActionResult<{ followUpId: string; connect: boolean }>> {
   return runAction("addFollowUp", async () => {
     const auth = await verifyAuth(token);
 
@@ -40,11 +61,31 @@ export async function addFollowUp(
 
     const callMade = Boolean(input.callMade);
     const callCount = callMade ? clampCallCount(input.callCount) : 0;
+    const durationSeconds = callMade ? normalizeDurationSeconds(input.durationSeconds) : 0;
+    const meetingHeld = Boolean(input.meetingHeld);
+
+    if (callMade && durationSeconds === 0) {
+      throw new UserFacingError(
+        "Enter how long the call lasted — it decides whether this counts as a connect."
+      );
+    }
+
+    const connect = callMade && isConnect(durationSeconds);
     const occurredAt = parseOccurredAt(input.occurredAt);
+    const dayKey = karachiDayKey(occurredAt);
+    const monthKey = karachiMonthKey(occurredAt);
 
     return adminDb.runTransaction(async (t: Transaction) => {
       const leadRef = adminDb.collection("leads").doc(leadId);
-      const leadSnap = await t.get(leadRef);
+      const followUpsRef = leadRef.collection("followUps");
+
+      // Both reads happen before any write — Firestore transactions require it.
+      const [leadSnap, sameDaySnap] = await Promise.all([
+        t.get(leadRef),
+        auth.role === "admin"
+          ? Promise.resolve(null)
+          : t.get(followUpsRef.where("dayKey", "==", dayKey).limit(1)),
+      ]);
 
       if (!leadSnap.exists) {
         throw new UserFacingError("That lead no longer exists.");
@@ -57,15 +98,26 @@ export async function addFollowUp(
       if (lead.status === "ASSIGNED") {
         throw new UserFacingError("Accept this lead before logging a follow-up.");
       }
+      if (sameDaySnap && !sameDaySnap.empty) {
+        throw new UserFacingError(
+          "You have already logged a follow-up for this lead today. Add the next one tomorrow."
+        );
+      }
 
-      const followUpRef = leadRef.collection("followUps").doc();
+      const followUpRef = followUpsRef.doc();
 
       t.create(followUpRef, {
         message,
         callMade,
         callCount,
+        durationSeconds,
+        connect,
+        meetingHeld,
         whatsappNote: (input.whatsappNote ?? "").trim() || null,
         occurredAt,
+        // Stored rather than derived so the one-per-day check is an indexed
+        // equality match instead of a scan over the whole subcollection.
+        dayKey,
         createdAt: FieldValue.serverTimestamp(),
         authorUid: auth.uid,
         authorEmail: auth.email ?? null,
@@ -78,16 +130,36 @@ export async function addFollowUp(
         lastActivityAt: FieldValue.serverTimestamp(),
         followUpCount: FieldValue.increment(1),
         callCount: FieldValue.increment(callCount),
+        connectCount: FieldValue.increment(connect ? 1 : 0),
+        meetingCount: FieldValue.increment(meetingHeld ? 1 : 0),
       });
+
+      // KPI counters are credited to whoever works the lead, not whoever typed
+      // the form — an admin filing on someone's behalf must not move their own
+      // numbers. Mirrors how closeDeal credits revenue.
+      const creditUid: string | null = lead.assignedUserId ?? null;
+      if (creditUid) {
+        t.set(
+          adminDb.collection("users").doc(creditUid).collection("kpiMonths").doc(monthKey),
+          {
+            monthKey,
+            calls: FieldValue.increment(callMade ? 1 : 0),
+            connects: FieldValue.increment(connect ? 1 : 0),
+            meetings: FieldValue.increment(meetingHeld ? 1 : 0),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
 
       t.create(leadRef.collection("events").doc(), {
         type: "FOLLOW_UP_ADDED",
         actorUid: auth.uid,
         at: FieldValue.serverTimestamp(),
-        meta: { followUpId: followUpRef.id, callMade, callCount },
+        meta: { followUpId: followUpRef.id, callMade, callCount, durationSeconds, connect, meetingHeld },
       });
 
-      return { followUpId: followUpRef.id };
+      return { followUpId: followUpRef.id, connect };
     });
   });
 }

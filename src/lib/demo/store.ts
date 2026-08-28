@@ -8,9 +8,14 @@ import type { ReceivableRecord } from '@/hooks/useReceivables';
 import type { AccountRecord } from '@/hooks/useAccounts';
 import type { CampaignRecord } from '@/hooks/useCampaigns';
 import type { LeadStatus } from '@/lib/leadStatus';
-import { ADMIN_ASSIGN_WINDOW_MS } from '@/lib/constants/distribution';
-import { startOfKarachiDay } from '@/lib/dates';
+import { ADMIN_ASSIGN_WINDOW_MS, MIN_PRIORITY, MAX_PRIORITY } from '@/lib/constants/distribution';
+import { startOfKarachiDay, karachiDayKey, karachiMonthKey } from '@/lib/dates';
 import { normalizeJobTitle } from '@/lib/constants/roles';
+import { normalizeDealCategory } from '@/lib/constants/deals';
+import {
+  DEFAULT_KPI_TARGETS, EMPTY_KPI_COUNTS, isConnect, kpiScore, monthKey,
+  normalizeDurationSeconds, priorityFromScores, type KpiCounts, type KpiTargets,
+} from '@/lib/kpi';
 
 /**
  * Demo mode — a fully interactive walkthrough with no backend at all.
@@ -113,8 +118,16 @@ const CAMPAIGNS = [
   { id: '23853', name: 'Gulberg — Commercial Floors' },
 ];
 
+/** Mirrors the `users/{uid}/kpiMonths/{YYYY-MM}` documents. */
+export interface DemoKpiMonth extends KpiCounts {
+  monthKey: string;
+  portfolio: Record<string, number>;
+}
+
 interface DemoState {
   employees: EmployeeData[];
+  /** uid -> monthKey -> counters. */
+  kpiMonths: Record<string, Record<string, DemoKpiMonth>>;
   leads: Lead[];
   followUps: Record<string, FollowUpRecord[]>;
   events: Record<string, AuditEventRecord[]>;
@@ -131,11 +144,56 @@ interface DemoState {
 
 function seed(): DemoState {
   const employees: EmployeeData[] = [
-    { uid: 'demo-emp-1', name: 'Ayesha Khan', email: 'ayesha@crm.com', priority: 1, status: 'ACTIVE', jobTitle: 'Senior Sales Executive', createdAt: daysAgo(120) },
-    { uid: 'demo-emp-2', name: 'Bilal Ahmed', email: 'bilal@crm.com', priority: 2, status: 'ACTIVE', jobTitle: 'Sales Executive', createdAt: daysAgo(80) },
-    { uid: 'demo-emp-3', name: 'Sana Malik', email: 'sana@crm.com', priority: 3, status: 'ACTIVE', jobTitle: 'Account Manager', createdAt: daysAgo(45) },
-    { uid: 'demo-emp-4', name: 'Faisal Siddiqui', email: 'faisal@crm.com', priority: 4, status: 'DISABLED', jobTitle: 'Intern', createdAt: daysAgo(20) },
+    { uid: 'demo-emp-1', name: 'Ayesha Khan', email: 'ayesha@crm.com', priority: 1, status: 'ACTIVE', jobTitle: 'Senior Sales Executive', targets: { ...DEFAULT_KPI_TARGETS }, autoPriority: true, createdAt: daysAgo(120) },
+    { uid: 'demo-emp-2', name: 'Bilal Ahmed', email: 'bilal@crm.com', priority: 2, status: 'ACTIVE', jobTitle: 'Sales Executive', targets: { ...DEFAULT_KPI_TARGETS }, autoPriority: true, createdAt: daysAgo(80) },
+    { uid: 'demo-emp-3', name: 'Sana Malik', email: 'sana@crm.com', priority: 3, status: 'ACTIVE', jobTitle: 'Account Manager', targets: { ...DEFAULT_KPI_TARGETS }, autoPriority: true, createdAt: daysAgo(45) },
+    { uid: 'demo-emp-4', name: 'Faisal Siddiqui', email: 'faisal@crm.com', priority: 4, status: 'DISABLED', jobTitle: 'Intern', targets: { ...DEFAULT_KPI_TARGETS }, autoPriority: true, createdAt: daysAgo(20) },
   ];
+
+  // A year of KPI history, so the dashboard's YTD chart has something to draw.
+  // Shaped rather than random: a build-up through the year, the current month
+  // partial because it is still running, and one employee clearly ahead.
+  const thisYear = new Date().getFullYear();
+  const thisMonth = new Date().getMonth() + 1;
+  const kpiMonths: DemoState['kpiMonths'] = {};
+
+  const shape: Record<string, { pace: number; close: number }> = {
+    'demo-emp-1': { pace: 1.18, close: 1.35 },
+    'demo-emp-2': { pace: 0.86, close: 0.72 },
+    'demo-emp-3': { pace: 0.64, close: 0.55 },
+    'demo-emp-4': { pace: 0.3, close: 0.2 },
+  };
+
+  for (const employee of employees) {
+    const { pace, close } = shape[employee.uid] ?? { pace: 0.8, close: 0.8 };
+    const months: Record<string, DemoKpiMonth> = {};
+
+    for (let month = 1; month <= thisMonth; month++) {
+      // The current month is only part-run, so scale it by how far through it is.
+      const partial = month === thisMonth ? Math.max(0.25, new Date().getDate() / 30) : 1;
+      const ramp = 0.7 + (month / 12) * 0.6;
+      const connects = Math.round(DEFAULT_KPI_TARGETS.connects * pace * ramp * partial);
+      const registrations = Math.round(DEFAULT_KPI_TARGETS.registrations * close * ramp * partial);
+      const meetings = Math.round(DEFAULT_KPI_TARGETS.meetings * pace * ramp * partial);
+      const revenue = registrations * 425_000;
+
+      months[monthKey(thisYear, month)] = {
+        monthKey: monthKey(thisYear, month),
+        calls: Math.round(connects * 1.7),
+        connects,
+        registrations,
+        meetings,
+        revenue,
+        portfolio: {
+          Rental: Math.round(revenue * 0.22),
+          Installment: Math.round(revenue * 0.46),
+          Investment: Math.round(revenue * 0.32),
+        },
+      };
+    }
+
+    kpiMonths[employee.uid] = months;
+  }
 
   const mk = (
     id: string, name: string, phone: string, email: string, city: string,
@@ -359,7 +417,7 @@ function seed(): DemoState {
     },
   ];
 
-  return { employees, leads, followUps, events, deals, expenses, notifications, receivables, committee, investments, capitalInvestments, personalExpenses, campaigns };
+  return { employees, kpiMonths, leads, followUps, events, deals, expenses, notifications, receivables, committee, investments, capitalInvestments, personalExpenses, campaigns };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -405,6 +463,50 @@ function addEvent(leadId: string, type: string, actorUid: string, meta: Record<s
 
 function patchLead(leadId: string, patch: Partial<Lead>) {
   state.leads = state.leads.map((lead) => (lead.id === leadId ? { ...lead, ...patch } : lead));
+}
+
+/**
+ * The in-memory stand-in for the `FieldValue.increment` writes the real
+ * follow-up and deal transactions make against `users/{uid}/kpiMonths`.
+ */
+function bumpKpi(
+  uid: string,
+  month: string,
+  delta: Partial<KpiCounts>,
+  portfolioCategory?: string
+) {
+  const forUser = state.kpiMonths[uid] ?? {};
+  const existing = forUser[month] ?? { ...EMPTY_KPI_COUNTS, monthKey: month, portfolio: {} };
+
+  const portfolio = { ...existing.portfolio };
+  if (portfolioCategory) {
+    portfolio[portfolioCategory] = (portfolio[portfolioCategory] ?? 0) + (delta.revenue ?? 0);
+  }
+
+  state.kpiMonths = {
+    ...state.kpiMonths,
+    [uid]: {
+      ...forUser,
+      [month]: {
+        monthKey: month,
+        calls: existing.calls + (delta.calls ?? 0),
+        connects: existing.connects + (delta.connects ?? 0),
+        registrations: existing.registrations + (delta.registrations ?? 0),
+        meetings: existing.meetings + (delta.meetings ?? 0),
+        revenue: existing.revenue + (delta.revenue ?? 0),
+        portfolio,
+      },
+    },
+  };
+}
+
+/** Keeps the roster in the order the real Firestore query returns it in. */
+function sortEmployees() {
+  state.employees = [...state.employees].sort((a, b) => {
+    if (a.status !== b.status) return a.status === 'ACTIVE' ? -1 : 1;
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    return a.name.localeCompare(b.name);
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -475,21 +577,41 @@ export const demo = {
 
   addFollowUp(
     leadId: string,
-    input: { message: string; callMade: boolean; callCount?: number; whatsappNote?: string; occurredAt?: string },
+    input: {
+      message: string; callMade: boolean; callCount?: number;
+      durationSeconds?: number; meetingHeld?: boolean;
+      whatsappNote?: string; occurredAt?: string;
+    },
     actorUid: string,
     actorEmail: string
-  ): Result<{ followUpId: string }> {
+  ): Result<{ followUpId: string; connect: boolean }> {
     const lead = state.leads.find((l) => l.id === leadId);
     if (!lead) return fail('That lead no longer exists.');
     if (lead.status === 'ASSIGNED') return fail('Accept this lead before logging a follow-up.');
 
-    const id = nextId('fu');
-    const at = input.occurredAt ? ts(new Date(input.occurredAt)) : now();
+    const occurred = input.occurredAt ? new Date(input.occurredAt) : new Date();
+    const dayKey = karachiDayKey(occurred);
+    const isAdmin = getDemoSession()?.role !== 'employee';
+
+    // Mirrors the server rule: one follow-up per lead per day for employees.
+    if (!isAdmin && (state.followUps[leadId] ?? []).some((f) => f.dayKey === dayKey)) {
+      return fail('You have already logged a follow-up for this lead today. Add the next one tomorrow.');
+    }
+
     const calls = input.callMade ? Math.max(1, Number(input.callCount) || 1) : 0;
+    const durationSeconds = input.callMade ? normalizeDurationSeconds(input.durationSeconds) : 0;
+    if (input.callMade && durationSeconds === 0) {
+      return fail('Enter how long the call lasted — it decides whether this counts as a connect.');
+    }
+
+    const connect = Boolean(input.callMade) && isConnect(durationSeconds);
+    const meetingHeld = Boolean(input.meetingHeld);
+    const id = nextId('fu');
 
     state.followUps[leadId] = [
       { id, message: input.message, callMade: input.callMade, callCount: calls,
-        whatsappNote: input.whatsappNote || null, occurredAt: at, createdAt: now(),
+        durationSeconds, connect, meetingHeld, dayKey,
+        whatsappNote: input.whatsappNote || null, occurredAt: ts(occurred), createdAt: now(),
         authorUid: actorUid, authorEmail: actorEmail },
       ...(state.followUps[leadId] ?? []),
     ];
@@ -498,9 +620,18 @@ export const demo = {
       callCount: (lead.callCount ?? 0) + calls,
       lastActivityAt: now(),
     });
-    addEvent(leadId, 'FOLLOW_UP_ADDED', actorUid, { followUpId: id, callMade: input.callMade, callCount: calls });
+    if (lead.assignedUserId) {
+      bumpKpi(lead.assignedUserId, karachiMonthKey(occurred), {
+        calls: input.callMade ? 1 : 0,
+        connects: connect ? 1 : 0,
+        meetings: meetingHeld ? 1 : 0,
+      });
+    }
+    addEvent(leadId, 'FOLLOW_UP_ADDED', actorUid, {
+      followUpId: id, callMade: input.callMade, callCount: calls, durationSeconds, connect, meetingHeld,
+    });
     emit();
-    return ok({ followUpId: id });
+    return ok({ followUpId: id, connect });
   },
 
   closeDeal(
@@ -508,7 +639,7 @@ export const demo = {
     input: {
       customer: { name: string; phone: string; email?: string; cnic?: string; address?: string; city?: string };
       serviceDescription: string; amountReceived: number; payableAmount: number;
-      paymentMethod?: string; dealDate?: string; notes?: string;
+      paymentMethod?: string; dealCategory?: string; dealDate?: string; notes?: string;
     },
     actorUid: string
   ): Result<{ dealId: string; profit: number }> {
@@ -523,6 +654,8 @@ export const demo = {
     }
 
     const profit = input.amountReceived - input.payableAmount;
+    const dealCategory = normalizeDealCategory(input.dealCategory);
+    const dealDate = input.dealDate ? new Date(`${input.dealDate}T12:00:00`) : new Date();
     state.deals = [
       {
         id: leadId, leadId, userId: lead.assignedUserId ?? actorUid, enteredByUid: actorUid,
@@ -536,15 +669,20 @@ export const demo = {
         },
         serviceDescription: input.serviceDescription.trim(),
         paymentMethod: input.paymentMethod || 'Cash',
+        dealCategory,
         notes: input.notes?.trim() || null,
         amountReceived: input.amountReceived, payableAmount: input.payableAmount, profit,
         campaignId: lead.campaignId ?? null, campaignName: lead.campaignName ?? null,
-        dealDate: input.dealDate ? ts(new Date(`${input.dealDate}T12:00:00`)) : now(),
+        dealDate: ts(dealDate),
         enteredAt: now(),
       },
       ...state.deals,
     ];
     patchLead(leadId, { status: 'CLOSED_WON', closedAt: now() });
+    bumpKpi(lead.assignedUserId ?? actorUid, karachiMonthKey(dealDate), {
+      registrations: 1,
+      revenue: input.amountReceived,
+    }, dealCategory);
     addEvent(leadId, 'DEAL_CLOSED', actorUid, { dealId: leadId, profit });
     emit();
     return ok({ dealId: leadId, profit });
@@ -564,7 +702,7 @@ export const demo = {
     return ok({ expenseId: id });
   },
 
-  createEmployee(input: { name: string; email: string; password: string; priority: number; jobTitle?: string; status?: 'ACTIVE' | 'DISABLED' }): Result<{ uid: string }> {
+  createEmployee(input: { name: string; email: string; password: string; priority: number; jobTitle?: string; status?: 'ACTIVE' | 'DISABLED'; targets?: Partial<KpiTargets> }): Result<{ uid: string }> {
     if (!input.name.trim()) return fail("Enter the employee's name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) return fail('Enter a valid email address.');
     if (input.password.length < 8) return fail('The password must be at least 8 characters.');
@@ -577,13 +715,15 @@ export const demo = {
       priority: input.priority,
       status: input.status === 'DISABLED' ? 'DISABLED' : 'ACTIVE',
       jobTitle: normalizeJobTitle(input.jobTitle),
+      targets: { ...DEFAULT_KPI_TARGETS, ...(input.targets ?? {}) },
+      autoPriority: true,
       createdAt: now(),
     }];
     emit();
     return ok({ uid });
   },
 
-  updateEmployee(uid: string, input: { name?: string; email?: string; password?: string; priority?: number; jobTitle?: string }): Result {
+  updateEmployee(uid: string, input: { name?: string; email?: string; password?: string; priority?: number; jobTitle?: string; targets?: Partial<KpiTargets> }): Result {
     if (input.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) return fail('Enter a valid email address.');
     if (input.password && input.password.length < 8) return fail('The password must be at least 8 characters.');
     
@@ -593,41 +733,88 @@ export const demo = {
           ...e,
           ...(input.name ? { name: input.name.trim() } : {}),
           ...(input.email ? { email: input.email.trim().toLowerCase() } : {}),
-          ...(input.priority !== undefined ? { priority: input.priority } : {}),
+          // Setting a priority by hand pins it, exactly as the server does.
+          ...(input.priority !== undefined ? { priority: input.priority, autoPriority: false } : {}),
           ...(input.jobTitle !== undefined ? { jobTitle: normalizeJobTitle(input.jobTitle) } : {}),
+          ...(input.targets !== undefined
+            ? { targets: { ...DEFAULT_KPI_TARGETS, ...e.targets, ...input.targets } }
+            : {}),
         };
       }
       return e;
     });
 
-    state.employees.sort((a, b) => {
-      if (a.status !== b.status) return a.status === 'ACTIVE' ? -1 : 1;
-      if (a.priority !== b.priority) return a.priority - b.priority;
-      return a.name.localeCompare(b.name);
-    });
-    
+    sortEmployees();
     emit();
     return ok(undefined);
   },
 
   setEmployeePriority(uid: string, priority: number): Result {
-    state.employees = state.employees.map((e) => (e.uid === uid ? { ...e, priority } : e));
-    state.employees.sort((a, b) => {
-      if (a.status !== b.status) return a.status === 'ACTIVE' ? -1 : 1;
-      if (a.priority !== b.priority) return a.priority - b.priority;
-      return a.name.localeCompare(b.name);
-    });
+    state.employees = state.employees.map((e) =>
+      e.uid === uid ? { ...e, priority, autoPriority: false } : e
+    );
+    sortEmployees();
     emit();
     return ok(undefined);
   },
 
+  setEmployeeAutoPriority(uid: string, auto: boolean): Result {
+    state.employees = state.employees.map((e) => (e.uid === uid ? { ...e, autoPriority: auto } : e));
+    emit();
+    return ok(undefined);
+  },
+
+  setEmployeeTargets(uid: string, targets: Partial<KpiTargets>): Result<{ targets: KpiTargets }> {
+    const next: KpiTargets = { ...DEFAULT_KPI_TARGETS, ...targets };
+    state.employees = state.employees.map((e) => (e.uid === uid ? { ...e, targets: next } : e));
+    emit();
+    return ok({ targets: next });
+  },
+
+  recalculateEmployeePriorities(): Result<{
+    changes: Array<{ uid: string; name: string; from: number; to: number; score: number }>;
+    evaluated: number;
+  }> {
+    const month = karachiMonthKey();
+    const auto = state.employees.filter((e) => e.status === 'ACTIVE' && e.autoPriority !== false);
+
+    const scored = auto.map((employee) => {
+      const counts: KpiCounts = {
+        ...EMPTY_KPI_COUNTS,
+        ...(state.kpiMonths[employee.uid]?.[month] ?? {}),
+      };
+      return {
+        employee,
+        score: kpiScore(counts, { ...DEFAULT_KPI_TARGETS, ...employee.targets }),
+      };
+    });
+
+    const assigned = priorityFromScores(
+      scored.map(({ employee, score }) => ({ uid: employee.uid, score })),
+      MIN_PRIORITY,
+      MAX_PRIORITY
+    );
+
+    const changes: Array<{ uid: string; name: string; from: number; to: number; score: number }> = [];
+    state.employees = state.employees.map((employee) => {
+      const next = assigned.get(employee.uid);
+      const score = scored.find((s) => s.employee.uid === employee.uid)?.score;
+      if (next === undefined || score === undefined) return employee;
+
+      if (next !== employee.priority) {
+        changes.push({ uid: employee.uid, name: employee.name, from: employee.priority, to: next, score });
+      }
+      return { ...employee, priority: next, kpiScore: score, priorityRecalculatedAt: now() };
+    });
+
+    sortEmployees();
+    emit();
+    return ok({ changes, evaluated: scored.length });
+  },
+
   setEmployeeStatus(uid: string, status: 'ACTIVE' | 'DISABLED'): Result<{ openLeads: number }> {
     state.employees = state.employees.map((e) => (e.uid === uid ? { ...e, status } : e));
-    state.employees.sort((a, b) => {
-      if (a.status !== b.status) return a.status === 'ACTIVE' ? -1 : 1;
-      if (a.priority !== b.priority) return a.priority - b.priority;
-      return a.name.localeCompare(b.name);
-    });
+    sortEmployees();
     const openLeads = state.leads.filter(
       (l) => l.assignedUserId === uid && !['CLOSED_WON', 'CLOSED_LOST', 'NOT_INTERESTED'].includes(l.status)
     ).length;
@@ -735,6 +922,7 @@ export const demo = {
         amountReceived: number;
         payableAmount: number;
         paymentMethod: string;
+        dealCategory?: string;
         dealDate: string;
         notes?: string;
       };
@@ -816,11 +1004,19 @@ export const demo = {
             message: fu.message.trim(),
             callMade: fu.callMade,
             callCount: fu.callMade ? 1 : 0,
+            // Imported records carry no timed duration, so never a Connect.
+            durationSeconds: 0,
+            connect: false,
+            meetingHeld: false,
+            dayKey: karachiDayKey(new Date(fu.occurredAt)),
             authorUid: input.assignedUserId || actorUid,
             occurredAt: fuDate,
           },
           ...(state.followUps[id] || []),
         ];
+        if (input.assignedUserId && fu.callMade) {
+          bumpKpi(input.assignedUserId, karachiMonthKey(new Date(fu.occurredAt)), { calls: 1 });
+        }
         addEvent(id, 'FOLLOW_UP_ADDED', input.assignedUserId || actorUid, { message: fu.message.trim(), callMade: fu.callMade });
       });
       // update lastActivity
@@ -840,6 +1036,7 @@ export const demo = {
           customer: { name: input.name, phone: input.phone || "000", email: input.email || null, cnic: null, address: null, city: input.city || null },
           serviceDescription: input.deal.serviceDescription,
           paymentMethod: input.deal.paymentMethod,
+          dealCategory: normalizeDealCategory(input.deal.dealCategory),
           notes: input.deal.notes || null,
           amountReceived: input.deal.amountReceived,
           payableAmount: input.deal.payableAmount,
@@ -851,6 +1048,14 @@ export const demo = {
         },
         ...state.deals,
       ];
+      if (input.assignedUserId) {
+        bumpKpi(
+          input.assignedUserId,
+          karachiMonthKey(dDate.toDate()),
+          { registrations: 1, revenue: input.deal.amountReceived },
+          normalizeDealCategory(input.deal.dealCategory)
+        );
+      }
       addEvent(id, 'DEAL_CLOSED', actorUid, { dealId: id, creditedTo: input.assignedUserId || actorUid, amountReceived: input.deal.amountReceived, payableAmount: input.deal.payableAmount, profit });
     }
 

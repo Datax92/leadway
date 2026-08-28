@@ -22,11 +22,13 @@ import { USER_SETTABLE_STATUSES, LEAD_STATUS_LABELS, isTerminal, type LeadStatus
 import { whatsAppUrl, telUrl, formatPhone } from "@/lib/phone";
 import { formatMoney } from "@/lib/money";
 import { ACCEPT_WINDOW_MINUTES } from "@/lib/constants/distribution";
-import { formatBusinessDate, formatBusinessDateTime } from "@/lib/dates";
+import { formatBusinessDate, formatBusinessDateTime, karachiDayKey } from "@/lib/dates";
+import { CONNECT_MIN_SECONDS, formatDuration, isConnect } from "@/lib/kpi";
+import { DEAL_CATEGORIES, DEFAULT_DEAL_CATEGORY } from "@/lib/constants/deals";
 import { initialsOf } from "@/lib/leadDisplay";
 import {
   Phone, Mail, MapPin, UserCheck, Clock, X, Plus, MessageCircle,
-  PhoneCall, AlertTriangle, CheckCircle2, ArrowLeft,
+  PhoneCall, AlertTriangle, CheckCircle2, ArrowLeft, Users,
 } from "lucide-react";
 
 type Tab = "FOLLOW_UPS" | "AUDIT_TRAIL" | "DEAL_ENTRY";
@@ -514,9 +516,22 @@ function FollowUpsPanel({
   const [message, setMessage] = useState("");
   const [callMade, setCallMade] = useState(false);
   const [callCount, setCallCount] = useState("1");
+  const [callMinutes, setCallMinutes] = useState("");
+  const [callSeconds, setCallSeconds] = useState("");
+  const [meetingHeld, setMeetingHeld] = useState(false);
   const [whatsappNote, setWhatsappNote] = useState("");
   const [busy, setBusy] = useState(false);
   const closed = isTerminal(lead.status);
+
+  const durationSeconds =
+    (Number(callMinutes) || 0) * 60 + (Number(callSeconds) || 0);
+  const willCount = callMade && isConnect(durationSeconds);
+
+  // The employee already logged this lead today, so the server would reject a
+  // second one. Say so before they type the note rather than after.
+  const loggedToday = followUps.some(
+    (fu) => fu.dayKey === karachiDayKey(new Date())
+  );
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -529,6 +544,8 @@ function FollowUpsPanel({
         message: message.trim(),
         callMade,
         callCount: Number(callCount) || 1,
+        durationSeconds,
+        meetingHeld,
         whatsappNote: whatsappNote.trim(),
       });
 
@@ -536,9 +553,19 @@ function FollowUpsPanel({
         setMessage("");
         setCallMade(false);
         setCallCount("1");
+        setCallMinutes("");
+        setCallSeconds("");
+        setMeetingHeld(false);
         setWhatsappNote("");
         setShowForm(false);
-        onResult({ tone: "success", text: "Follow-up logged successfully." });
+        onResult({
+          tone: "success",
+          text: result.data?.connect
+            ? "Follow-up logged. Counted as a connect."
+            : callMade
+              ? `Follow-up logged. Under ${formatDuration(CONNECT_MIN_SECONDS)}, so it does not count as a connect.`
+              : "Follow-up logged successfully.",
+        });
       } else {
         onResult({ tone: "error", text: result.error });
       }
@@ -561,10 +588,12 @@ function FollowUpsPanel({
         {!showForm && !closed && (
           <button
             onClick={() => setShowForm(true)}
-            className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[#3f8f8a] px-4 py-2 text-[13px] text-white transition-colors hover:bg-[#2f7d78]"
+            disabled={loggedToday}
+            title={loggedToday ? "One follow-up per lead per day. Add the next one tomorrow." : undefined}
+            className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[#3f8f8a] px-4 py-2 text-[13px] text-white transition-colors hover:bg-[#2f7d78] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Plus size={14} />
-            <span>Add Note</span>
+            <span>{loggedToday ? "Logged Today" : "Add Note"}</span>
           </button>
         )}
       </div>
@@ -593,8 +622,8 @@ function FollowUpsPanel({
             />
           </label>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex items-center justify-between gap-3 rounded-md border border-[#dceae8] bg-[#f7fbfa] px-3 py-2.5">
+          <div className="rounded-md border border-[#dceae8] bg-[#f7fbfa] px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <label className="flex cursor-pointer items-center gap-2 text-xs text-[#5b6d6b]">
                 <input
                   type="checkbox"
@@ -604,6 +633,17 @@ function FollowUpsPanel({
                 />
                 <span>Phone Call Made</span>
               </label>
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-[#5b6d6b]">
+                <input
+                  type="checkbox"
+                  checked={meetingHeld}
+                  onChange={(e) => setMeetingHeld(e.target.checked)}
+                  className="h-4 w-4 accent-[#3f8f8a]"
+                />
+                <span>Meeting Held</span>
+              </label>
+
               {callMade && (
                 <div className="flex items-center gap-1.5 text-xs text-[#5b6d6b]">
                   <span>Count:</span>
@@ -620,13 +660,60 @@ function FollowUpsPanel({
               )}
             </div>
 
+            {callMade && (
+              <div className="mt-3 border-t border-[#e4f0ee] pt-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <span className="text-xs text-[#5b6d6b]">
+                    Call duration <span className="text-[#e05a4a]">*</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min="0"
+                      max="240"
+                      value={callMinutes}
+                      onChange={(e) => setCallMinutes(e.target.value)}
+                      placeholder="0"
+                      aria-label="Call duration minutes"
+                      className="w-16 rounded border border-[#dceae8] bg-white py-1 text-center text-xs text-[#2b3a39]"
+                    />
+                    <span className="text-xs text-[#9aacaa]">min</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="59"
+                      value={callSeconds}
+                      onChange={(e) => setCallSeconds(e.target.value)}
+                      placeholder="00"
+                      aria-label="Call duration seconds"
+                      className="w-16 rounded border border-[#dceae8] bg-white py-1 text-center text-xs text-[#2b3a39]"
+                    />
+                    <span className="text-xs text-[#9aacaa]">sec</span>
+                  </div>
+
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] ${
+                      willCount ? "bg-[#e8f5f3] text-[#2f7d78]" : "bg-[#f4f0ea] text-[#94836a]"
+                    }`}
+                  >
+                    <PhoneCall size={11} />
+                    {willCount ? "Counts as a connect" : "Not a connect"}
+                  </span>
+                </div>
+                <p className="mt-2 text-[11.5px] text-[#9aacaa]">
+                  A call counts towards your Connects KPI only at{" "}
+                  {formatDuration(CONNECT_MIN_SECONDS)} or longer.
+                </p>
+              </div>
+            )}
+
             <input
               type="text"
               value={whatsappNote}
               onChange={(e) => setWhatsappNote(e.target.value)}
               placeholder="Optional WhatsApp reference note…"
               aria-label="WhatsApp reference note"
-              className={INPUT_CLASS}
+              className={`${INPUT_CLASS} mt-3`}
             />
           </div>
 
@@ -640,7 +727,7 @@ function FollowUpsPanel({
             </button>
             <button
               type="submit"
-              disabled={busy || !message.trim()}
+              disabled={busy || !message.trim() || (callMade && durationSeconds === 0)}
               className="rounded-full bg-[#3f8f8a] px-5 py-2 text-[13px] text-white transition-colors hover:bg-[#2f7d78] disabled:opacity-50"
             >
               {busy ? "Saving…" : "Save Follow-up"}
@@ -673,12 +760,26 @@ function FollowUpsPanel({
 
               <p className="mt-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-[#3c4d4b]">{fu.message}</p>
 
-              {(fu.callMade || fu.whatsappNote) && (
+              {(fu.callMade || fu.meetingHeld || fu.whatsappNote) && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
                   {fu.callMade && (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8f5f3] px-3 py-1 text-[11.5px] text-[#2f7d78]">
                       <PhoneCall size={12} />
-                      <span>Phone Call{fu.callCount && fu.callCount > 1 ? ` (${fu.callCount}×)` : ""}</span>
+                      <span>
+                        Phone Call{fu.callCount && fu.callCount > 1 ? ` (${fu.callCount}×)` : ""}
+                        {fu.durationSeconds ? ` · ${formatDuration(fu.durationSeconds)}` : ""}
+                      </span>
+                    </span>
+                  )}
+                  {fu.connect && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#3f8f8a] px-3 py-1 text-[11.5px] text-white">
+                      <span>Connect</span>
+                    </span>
+                  )}
+                  {fu.meetingHeld && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8f5f3] px-3 py-1 text-[11.5px] text-[#2f7d78]">
+                      <Users size={12} />
+                      <span>Meeting</span>
                     </span>
                   )}
                   {fu.whatsappNote && (
@@ -774,6 +875,7 @@ function DealEntryForm({
   const [amountReceived, setAmountReceived] = useState("");
   const [payableAmount, setPayableAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<string>(PAYMENT_METHODS[0] ?? "Cash");
+  const [dealCategory, setDealCategory] = useState<string>(DEFAULT_DEAL_CATEGORY);
   const [dealDate, setDealDate] = useState(todayInputValue());
   const [busy, setBusy] = useState(false);
 
@@ -795,6 +897,7 @@ function DealEntryForm({
         amountReceived: Number(amountReceived),
         payableAmount: Number(payableAmount),
         paymentMethod,
+        dealCategory,
         dealDate,
         notes: "",
       });
@@ -928,6 +1031,20 @@ function DealEntryForm({
                 className={INPUT_CLASS}
               />
             </label>
+            <label className={FIELD_LABEL_CLASS}>
+              <span>Portfolio Category</span>
+              <select
+                value={dealCategory}
+                onChange={(e) => setDealCategory(e.target.value)}
+                className={`${INPUT_CLASS} cursor-pointer`}
+              >
+                {DEAL_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <div
@@ -971,6 +1088,7 @@ function DealRecord({ deal }: { deal: NonNullable<ReturnType<typeof useDealForLe
           ["CUSTOMER", deal.customer?.name || "—"],
           ["CONTACT", deal.customer?.phone ? formatPhone(deal.customer.phone) : "—"],
           ["METHOD", deal.paymentMethod || "—"],
+          ["CATEGORY", deal.dealCategory || "—"],
           ["CITY", deal.customer?.city || "—"],
         ].map(([label, value]) => (
           <div key={label} className="min-w-0 bg-white px-5 py-3">

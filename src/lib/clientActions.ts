@@ -10,7 +10,8 @@ import { closeDeal as _closeDeal } from '@/app/actions/closedDeals';
 import { addExpense as _addExpense } from '@/app/actions/expenses';
 import { addReceivable as _addReceivable } from '@/app/actions/receivables';
 import { addCommitteeRecord as _addCommitteeRecord, addInvestmentRecord as _addInvestmentRecord, addCapitalInvestmentRecord as _addCapitalInvestmentRecord, addPersonalExpense as _addPersonalExpense } from '@/app/actions/accounts';
-import { createEmployee as _createEmployee, updateEmployee as _updateEmployee, setEmployeePriority as _setEmployeePriority, disableEmployee as _disableEmployee, enableEmployee as _enableEmployee } from '@/app/actions/employees';
+import { createEmployee as _createEmployee, updateEmployee as _updateEmployee, setEmployeePriority as _setEmployeePriority, setEmployeeAutoPriority as _setEmployeeAutoPriority, setEmployeeTargets as _setEmployeeTargets, recalculateEmployeePriorities as _recalculateEmployeePriorities, disableEmployee as _disableEmployee, enableEmployee as _enableEmployee, type PriorityChange } from '@/app/actions/employees';
+import type { KpiTargets } from '@/lib/kpi';
 import { createCampaign as _createCampaign, type CreateCampaignInput } from '@/app/actions/campaigns';
 import { markNotificationRead as _markNotificationRead, markAllNotificationsRead as _markAllNotificationsRead } from '@/app/actions/notifications';
 import { getMonitoringConfig as _getMonitoringConfig, setNoFollowUpHours as _setNoFollowUpHours, type MonitoringConfig } from '@/app/actions/config';
@@ -57,6 +58,7 @@ export async function createLead(
       amountReceived: number;
       payableAmount: number;
       paymentMethod: string;
+      dealCategory?: string;
       dealDate: string;
       notes?: string;
     };
@@ -69,8 +71,16 @@ export async function createLead(
 export async function addFollowUp(
   token: string,
   leadId: string,
-  input: { message: string; callMade: boolean; callCount?: number; whatsappNote?: string; occurredAt?: string }
-): Promise<ActionResult<{ followUpId: string }>> {
+  input: {
+    message: string;
+    callMade: boolean;
+    callCount?: number;
+    durationSeconds?: number;
+    meetingHeld?: boolean;
+    whatsappNote?: string;
+    occurredAt?: string;
+  }
+): Promise<ActionResult<{ followUpId: string; connect: boolean }>> {
   if (IS_DEMO) return demo.addFollowUp(leadId, input, actor().uid, actor().email);
   return _addFollowUp(token, leadId, input);
 }
@@ -84,6 +94,7 @@ export async function closeDeal(
     amountReceived: number;
     payableAmount: number;
     paymentMethod?: string;
+    dealCategory?: string;
     dealDate?: string;
     notes?: string;
   }
@@ -142,7 +153,7 @@ export async function addPersonalExpense(
 
 export async function createEmployee(
   token: string,
-  input: { name: string; email: string; password: string; priority: number; jobTitle?: string; status?: 'ACTIVE' | 'DISABLED' }
+  input: { name: string; email: string; password: string; priority: number; jobTitle?: string; status?: 'ACTIVE' | 'DISABLED'; targets?: Partial<KpiTargets> }
 ): Promise<ActionResult<{ uid: string }>> {
   if (IS_DEMO) return demo.createEmployee(input);
   return _createEmployee(token, input);
@@ -151,7 +162,7 @@ export async function createEmployee(
 export async function updateEmployee(
   token: string,
   uid: string,
-  input: { name?: string; email?: string; password?: string; priority?: number; jobTitle?: string }
+  input: { name?: string; email?: string; password?: string; priority?: number; jobTitle?: string; targets?: Partial<KpiTargets> }
 ): Promise<ActionResult> {
   if (IS_DEMO) return demo.updateEmployee(uid, input);
   return _updateEmployee(token, uid, input);
@@ -160,6 +171,27 @@ export async function updateEmployee(
 export async function setEmployeePriority(token: string, uid: string, priority: number): Promise<ActionResult> {
   if (IS_DEMO) return demo.setEmployeePriority(uid, priority);
   return _setEmployeePriority(token, uid, priority);
+}
+
+export async function setEmployeeAutoPriority(token: string, uid: string, auto: boolean): Promise<ActionResult> {
+  if (IS_DEMO) return demo.setEmployeeAutoPriority(uid, auto);
+  return _setEmployeeAutoPriority(token, uid, auto);
+}
+
+export async function setEmployeeTargets(
+  token: string,
+  uid: string,
+  targets: Partial<KpiTargets>
+): Promise<ActionResult<{ targets: KpiTargets }>> {
+  if (IS_DEMO) return demo.setEmployeeTargets(uid, targets);
+  return _setEmployeeTargets(token, uid, targets);
+}
+
+export async function recalculateEmployeePriorities(
+  token: string
+): Promise<ActionResult<{ changes: PriorityChange[]; evaluated: number }>> {
+  if (IS_DEMO) return demo.recalculateEmployeePriorities();
+  return _recalculateEmployeePriorities(token);
 }
 
 export async function disableEmployee(token: string, uid: string): Promise<ActionResult<{ openLeads: number }>> {

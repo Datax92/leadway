@@ -35,6 +35,8 @@ export interface DealRecord {
   customer?: DealCustomer;
   serviceDescription?: string;
   paymentMethod?: string;
+  /** Rental / Installment / Investment. Absent on deals predating the field. */
+  dealCategory?: string;
   notes?: string | null;
   amountReceived: number;
   payableAmount: number;

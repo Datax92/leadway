@@ -1,25 +1,61 @@
 "use client";
 
+/**
+ * The Day End Report — the dashboard both roles land on.
+ *
+ * Same page, two scopes: an admin sees the whole team summed, an employee sees
+ * only their own numbers. Nothing here is role-forked beyond that scope and the
+ * "leads waiting to be accepted" block, which only an employee can act on.
+ *
+ * Everything measured is an attainment against a target (see `lib/kpi`), so the
+ * page is built from four sections that all read the same figures:
+ *
+ *   Attendance      layout only — no backend yet, by instruction
+ *   KPI (MTD)       this month against this month's target
+ *   KPI (YTD)       the year so far, month by month
+ *   Portfolio (YTD) closed revenue split by deal category
+ */
+
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { useProtectedRoute } from "@/hooks/useProtectedRoute";
 import { FullPageSpinner } from "@/components/admin/AdminShared";
-import { useLeads } from "@/hooks/useLeads";
+import { useLeads, type Lead } from "@/hooks/useLeads";
 import { useFinancials, useMyDeals } from "@/hooks/useFinancials";
+import { useEmployeeKpi, useTeamKpi } from "@/hooks/useKpi";
+import { useMyProfile } from "@/hooks/useEmployees";
 import { resolveRange } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
+import { DEAL_CATEGORIES } from "@/lib/constants/deals";
+import { KPI_METRIC_LABELS } from "@/lib/kpi";
 import { LeadDetailModal } from "@/components/LeadDetailModal";
 import {
-  AlertTriangle, Clock, Users, Briefcase,
-  TrendingUp, Target, DollarSign, Activity, ChevronRight,
-  ListChecks, PlusCircle, CheckCircle2, IdCard, SlidersHorizontal,
-  Handshake, Receipt, FileBarChart
+  AttendanceStrip,
+} from "@/components/dashboard/AttendanceStrip";
+import {
+  BarChart,
+  Donut,
+  EmptyNote,
+  Figure,
+  ProgressRow,
+  SectionCard,
+  TEAL,
+  type BarPoint,
+} from "@/components/dashboard/dayEndChrome";
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  ListChecks,
+  Target,
+  Users,
 } from "lucide-react";
-import Link from "next/link";
-import SpotlightCard from "@/components/ui/SpotlightCard";
 
-function CountdownBadge({ deadline }: { deadline: any }) {
+const ALL_TIME_RANGE = resolveRange("ALL");
+
+function CountdownBadge({ deadline }: { deadline: { toMillis?: () => number } | null | undefined }) {
   const deadlineMs = deadline?.toMillis?.() ?? null;
   const [now, setNow] = useState(() => Date.now());
 
@@ -34,7 +70,7 @@ function CountdownBadge({ deadline }: { deadline: any }) {
   const remaining = deadlineMs - now;
   if (remaining <= 0) {
     return (
-      <span className="flex items-center gap-1 text-rose-600 bg-rose-50 border border-rose-200 rounded-full px-2.5 py-0.5 text-xs font-semibold shrink-0">
+      <span className="flex shrink-0 items-center gap-1 rounded-full border border-[#efc9c0] bg-[#fdeeeb] px-2.5 py-0.5 text-[11.5px] text-[#a33a29]">
         <Clock size={11} />
         Window closed
       </span>
@@ -43,37 +79,35 @@ function CountdownBadge({ deadline }: { deadline: any }) {
 
   const minutes = Math.floor(remaining / 60000);
   const seconds = Math.floor((remaining % 60000) / 1000);
-  const display = `${minutes}:${String(seconds).padStart(2, "0")}`;
-  const isUrgent = remaining < 5 * 60 * 1000;
 
   return (
-    <span className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums shrink-0 ${isUrgent
-      ? "text-rose-600 bg-rose-50 border border-rose-200"
-      : "text-amber-700 bg-amber-50 border border-amber-200"
-      }`}>
+    <span className="flex shrink-0 items-center gap-1 rounded-full border border-[#e3d8bf] bg-[#fbf6ea] px-2.5 py-0.5 text-[11.5px] tabular-nums text-[#8a7440]">
       <Clock size={11} />
-      {display} left
+      {minutes}:{String(seconds).padStart(2, "0")} left
     </span>
   );
 }
 
-const ALL_TIME_RANGE = resolveRange("ALL");
-
 export default function HomePage() {
   const { user, role, loading, getIdToken } = useAuth();
-  const [mounted, setMounted] = useState(false);
   const { isAuthorized } = useProtectedRoute(["admin", "employee"]);
+  const isAdmin = role === "admin";
 
   const { leads } = useLeads((role as "admin" | "employee") ?? null, user?.uid);
-  const { totals } = useFinancials(ALL_TIME_RANGE, role === "admin");
+  const { totals } = useFinancials(ALL_TIME_RANGE, isAdmin);
   const { totals: myDealsTotals } = useMyDeals(user?.uid, ALL_TIME_RANGE);
 
-  const assignedLeads = leads.filter(l => l.status === "ASSIGNED");
-  const [viewingLead, setViewingLead] = useState<any>(null);
+  const profile = useMyProfile(user?.uid);
+  const teamKpi = useTeamKpi(isAdmin);
+  const ownKpi = useEmployeeKpi(isAdmin ? undefined : user?.uid, profile.targets);
+  const kpi = isAdmin ? teamKpi : ownKpi;
+
+  const [viewingLead, setViewingLead] = useState<Lead | null>(null);
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     if (!loading && user) {
-      const timer = setTimeout(() => setMounted(true), 50);
+      const timer = setTimeout(() => setMounted(true), 40);
       return () => clearTimeout(timer);
     }
   }, [loading, user]);
@@ -82,416 +116,279 @@ export default function HomePage() {
     return <FullPageSpinner />;
   }
 
-  const newLeadsCount = leads.filter(l => l.status === "NEW").length;
-  const activePipelineCount = leads.filter(l => l.status !== "CLOSED_WON" && l.status !== "CLOSED_LOST" && l.status !== "NOT_INTERESTED").length;
-  const adminConversionRate = leads.length > 0 ? ((totals.dealCount / leads.length) * 100).toFixed(1) : "0.0";
+  const awaitingAccept = leads.filter((lead) => lead.status === "ASSIGNED");
+  const activePipeline = leads.filter(
+    (lead) =>
+      lead.status !== "CLOSED_WON" &&
+      lead.status !== "CLOSED_LOST" &&
+      lead.status !== "NOT_INTERESTED"
+  );
 
-  const empActiveCount = leads.filter(l => l.status !== "CLOSED_WON" && l.status !== "CLOSED_LOST" && l.status !== "NOT_INTERESTED").length;
-  const empConversionRate = leads.length > 0 ? ((myDealsTotals.count / leads.length) * 100).toFixed(1) : "0.0";
+  // The person's real name if we have it; otherwise the local part of their
+  // email, title-cased, which is still better than "there".
+  const displayName =
+    profile.name ??
+    (user.email
+      ? user.email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+      : isAdmin
+        ? "Admin"
+        : "there");
 
-  function getSparklinePaths(numValue: number, sparkType: "up" | "wave" | "steep" = "up") {
-    if (!numValue || numValue <= 0) {
-      // Neutral flat baseline when 0
-      return {
-        line: "M 0 34 L 240 34",
-        area: "M 0 34 L 240 34 L 240 40 L 0 40 Z"
-      };
-    }
-    // Dynamic upward rising trend when metric > 0
-    if (sparkType === "wave") {
-      return {
-        line: "M 0 30 Q 60 34, 120 18 T 190 14 T 240 6",
-        area: "M 0 30 Q 60 34, 120 18 T 190 14 T 240 6 L 240 40 L 0 40 Z"
-      };
-    }
-    if (sparkType === "steep") {
-      return {
-        line: "M 0 34 Q 50 20, 110 22 T 180 10 T 240 4",
-        area: "M 0 34 Q 50 20, 110 22 T 180 10 T 240 4 L 240 40 L 0 40 Z"
-      };
-    }
-    return {
-      line: "M 0 32 Q 40 26, 80 18 T 160 12 T 240 6",
-      area: "M 0 32 Q 40 26, 80 18 T 160 12 T 240 6 L 240 40 L 0 40 Z"
-    };
-  }
+  const revenueYtd = kpi.ytd.revenue;
+  const portfolioTotal = DEAL_CATEGORIES.reduce(
+    (total, category) => total + (kpi.portfolio[category] ?? 0),
+    0
+  );
 
-  const adminRevSpark = getSparklinePaths(totals.totalRevenue, "up");
-  const adminPipeSpark = getSparklinePaths(activePipelineCount, "wave");
-  const adminConvSpark = getSparklinePaths(totals.dealCount, "steep");
+  // The bar chart plots connects, the metric with enough monthly volume to read
+  // as a shape. Its target line is the monthly target, flat across the year.
+  const connectPoints: BarPoint[] = kpi.byMonth.map((month) => ({
+    label: month.label,
+    value: month.counts.connects,
+    target: kpi.mtdTargets.connects,
+  }));
 
-  const empLeadSpark = getSparklinePaths(empActiveCount, "up");
-  const empRevSpark = getSparklinePaths(myDealsTotals.revenue, "wave");
-  const empWinSpark = getSparklinePaths(myDealsTotals.count, "steep");
-
-  const stats = role === "admin"
+  const quickLinks = isAdmin
     ? [
-      {
-        label: "Total Revenue",
-        value: formatMoney(totals.totalRevenue),
-        trend: `${totals.dealCount} Closed Deals`,
-        badge: `${formatMoney(totals.grossProfit)} Profit`,
-        icon: DollarSign,
-        glowClass: "bg-emerald-500",
-        iconContainerClass: "bg-emerald-50 border-emerald-100/80 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white",
-        iconClass: "text-emerald-600 group-hover:text-white transition-colors",
-        dotClass: totals.totalRevenue > 0 ? "bg-emerald-500" : "bg-slate-300",
-        badgeClass: "bg-emerald-50/80 text-emerald-700 border-emerald-200/50",
-        sparklineColor: totals.totalRevenue > 0 ? "#10B981" : "#94A3B8",
-        sparklinePath: adminRevSpark.line,
-        sparklineAreaPath: adminRevSpark.area
-      },
-      {
-        label: "Active Pipeline",
-        value: String(activePipelineCount),
-        trend: `${newLeadsCount} New Incoming`,
-        badge: `${assignedLeads.length} In Review`,
-        icon: Target,
-        glowClass: "bg-blue-500",
-        iconContainerClass: "bg-blue-50 border-blue-100/80 text-blue-600 group-hover:bg-blue-600 group-hover:text-white",
-        iconClass: "text-blue-600 group-hover:text-white transition-colors",
-        dotClass: activePipelineCount > 0 ? "bg-blue-500" : "bg-slate-300",
-        badgeClass: "bg-blue-50/80 text-blue-700 border-blue-200/50",
-        sparklineColor: activePipelineCount > 0 ? "#3B82F6" : "#94A3B8",
-        sparklinePath: adminPipeSpark.line,
-        sparklineAreaPath: adminPipeSpark.area
-      },
-      {
-        label: "Conversion Rate",
-        value: `${adminConversionRate}%`,
-        trend: `${totals.dealCount} Deals Won`,
-        badge: `${leads.length} Total Leads`,
-        icon: TrendingUp,
-        glowClass: "bg-violet-500",
-        iconContainerClass: "bg-violet-50 border-violet-100/80 text-violet-600 group-hover:bg-violet-600 group-hover:text-white",
-        iconClass: "text-violet-600 group-hover:text-white transition-colors",
-        dotClass: totals.dealCount > 0 ? "bg-violet-500" : "bg-slate-300",
-        badgeClass: "bg-violet-50/80 text-violet-700 border-violet-200/50",
-        sparklineColor: totals.dealCount > 0 ? "#8B5CF6" : "#94A3B8",
-        sparklinePath: adminConvSpark.line,
-        sparklineAreaPath: adminConvSpark.area
-      }
-    ]
+        { name: "Leads", href: "/admin/leads?filter=active", icon: Target, badge: `${activePipeline.length} active` },
+        { name: "Team", href: "/admin/employees/directory", icon: Users, badge: `${teamKpi.headcount} people` },
+        { name: "Closed Deals", href: "/admin/financials/deals", icon: CheckCircle2, badge: `${totals.dealCount} won` },
+        { name: "Reports", href: "/admin/financials/reports", icon: ListChecks, badge: "P&L" },
+      ]
     : [
-      {
-        label: "My Active Leads",
-        value: String(empActiveCount),
-        trend: `${assignedLeads.length} Awaiting Acceptance`,
-        badge: "In Progress",
-        icon: Activity,
-        glowClass: "bg-emerald-500",
-        iconContainerClass: "bg-emerald-50 border-emerald-100/80 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white",
-        iconClass: "text-emerald-600 group-hover:text-white transition-colors",
-        dotClass: empActiveCount > 0 ? "bg-emerald-500" : "bg-slate-300",
-        badgeClass: "bg-emerald-50/80 text-emerald-700 border-emerald-200/50",
-        sparklineColor: empActiveCount > 0 ? "#10B981" : "#94A3B8",
-        sparklinePath: empLeadSpark.line,
-        sparklineAreaPath: empLeadSpark.area
-      },
-      {
-        label: "My Closed Revenue",
-        value: formatMoney(myDealsTotals.revenue),
-        trend: `${myDealsTotals.count} Won Deals`,
-        badge: `${formatMoney(myDealsTotals.profit)} Profit`,
-        icon: DollarSign,
-        glowClass: "bg-blue-500",
-        iconContainerClass: "bg-blue-50 border-blue-100/80 text-blue-600 group-hover:bg-blue-600 group-hover:text-white",
-        iconClass: "text-blue-600 group-hover:text-white transition-colors",
-        dotClass: myDealsTotals.revenue > 0 ? "bg-blue-500" : "bg-slate-300",
-        badgeClass: "bg-blue-50/80 text-blue-700 border-blue-200/50",
-        sparklineColor: myDealsTotals.revenue > 0 ? "#3B82F6" : "#94A3B8",
-        sparklinePath: empRevSpark.line,
-        sparklineAreaPath: empRevSpark.area
-      },
-      {
-        label: "My Win Rate",
-        value: `${empConversionRate}%`,
-        trend: `${myDealsTotals.count} Converted`,
-        badge: `${leads.length} Assigned`,
-        icon: TrendingUp,
-        glowClass: "bg-violet-500",
-        iconContainerClass: "bg-violet-50 border-violet-100/80 text-violet-600 group-hover:bg-violet-600 group-hover:text-white",
-        iconClass: "text-violet-600 group-hover:text-white transition-colors",
-        dotClass: myDealsTotals.count > 0 ? "bg-violet-500" : "bg-slate-300",
-        badgeClass: "bg-violet-50/80 text-violet-700 border-violet-200/50",
-        sparklineColor: myDealsTotals.count > 0 ? "#8B5CF6" : "#94A3B8",
-        sparklinePath: empWinSpark.line,
-        sparklineAreaPath: empWinSpark.area
-      }
-    ];
-
-  const features = role === "admin"
-    ? [
-      {
-        name: "Lead Management",
-        icon: Target,
-        href: "/admin/leads?filter=active",
-        description: "View and distribute incoming leads to employees.",
-        color: "from-[#da8cff] to-[#9a55ff]",
-        subfields: [
-          { name: "Active Leads", href: "/admin/leads?filter=active", icon: ListChecks, badge: `${activePipelineCount}` },
-          { name: "New Leads", href: "/admin/leads?filter=new", icon: PlusCircle, badge: `${newLeadsCount}` },
-          { name: "Closed Leads", href: "/admin/leads?filter=closed", icon: CheckCircle2, badge: `${totals.dealCount}` },
-        ]
-      },
-      {
-        name: "Employee Hub",
-        icon: Users,
-        href: "/admin/employees/directory",
-        description: "Manage team priorities, active quotas, and workloads.",
-        color: "from-[#84d9d2] to-[#07cdae]",
-        subfields: [
-          { name: "Directory", href: "/admin/employees/directory", icon: IdCard, badge: "Team" },
-          { name: "Priority Rules", href: "/admin/employees/priority", icon: SlidersHorizontal, badge: "Rules" },
-          { name: "Quotas", href: "/admin/employees/priority", icon: Briefcase, badge: "Active" },
-        ]
-      },
-      {
-        name: "Financial Reports",
-        icon: TrendingUp,
-        href: "/admin/financials/reports",
-        description: "Track total revenue, expense sheets, and net ROI.",
-        color: "from-[#90caf9] to-[#047edf]",
-        subfields: [
-          { name: "Closed Deals", href: "/admin/financials/deals", icon: Handshake, badge: `${totals.dealCount}` },
-          { name: "Expenses", href: "/admin/financials/expenses", icon: Receipt, badge: "Office" },
-          { name: "Reports", href: "/admin/financials/reports", icon: FileBarChart, badge: "P&L" },
-        ]
-      }
-    ]
-    : [
-      {
-        name: "My Workspace",
-        icon: Target,
-        href: "/employee/workspace/active",
-        description: "Manage and follow up on your assigned customer leads.",
-        color: "from-[#da8cff] to-[#9a55ff]",
-        subfields: [
-          { name: "Active Leads", href: "/employee/workspace/active", icon: ListChecks, badge: `${empActiveCount}` },
-          { name: "Closed Leads", href: "/employee/workspace/closed", icon: CheckCircle2, badge: `${myDealsTotals.count}` },
-          { name: "Pending", href: "/employee/workspace/pending", icon: Clock, badge: `${assignedLeads.length}` },
-        ]
-      },
-      {
-        name: "Closed Deals",
-        icon: DollarSign,
-        href: "/employee/performance/stats",
-        description: "View commission summary and confirmed deal sheets.",
-        color: "from-[#84d9d2] to-[#07cdae]",
-        subfields: [
-          { name: "My Stats", href: "/employee/performance/stats", icon: Activity, badge: "Stats" },
-          { name: "Deal Sheets", href: "/employee/performance/stats", icon: Handshake, badge: `${myDealsTotals.count}` },
-          { name: "Commission", href: "/employee/performance/stats", icon: DollarSign, badge: "Earned" },
-        ]
-      },
-      {
-        name: "Pending Follow-ups",
-        icon: Clock,
-        href: "/employee/workspace/pending",
-        description: "Stay ahead of your scheduled client calls and messages.",
-        color: "from-[#90caf9] to-[#047edf]",
-        subfields: [
-          { name: "Calls Due", href: "/employee/workspace/pending", icon: Clock, badge: "Due" },
-          { name: "Follow-ups", href: "/employee/workspace/pending", icon: Target, badge: "Active" },
-          { name: "Workspace", href: "/employee/workspace/active", icon: Briefcase, badge: "Open" },
-        ]
-      }
-    ];
+        { name: "My Leads", href: "/employee/leads?filter=active", icon: Target, badge: `${activePipeline.length} active` },
+        { name: "Pending", href: "/employee/leads?filter=pending", icon: Clock, badge: `${awaitingAccept.length} waiting` },
+        { name: "My Stats", href: "/employee/performance/stats", icon: ListChecks, badge: `${myDealsTotals.count} won` },
+      ];
 
   return (
-    <div className={`space-y-6 transition-all duration-500 ease-out ${mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
-      }`}>
+    <div
+      className={`space-y-5 transition-all duration-500 ease-out ${
+        mounted ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0"
+      }`}
+    >
+      {/* ---------------------------------------------------------------- */}
+      {/* Greeting                                                          */}
+      {/* ---------------------------------------------------------------- */}
+      <header className="overflow-hidden rounded-2xl border border-[#e0eeec] bg-gradient-to-r from-[#3f8f8a] to-[#2f7d78] px-6 py-6 sm:px-7 sm:py-7">
+        <p className="text-[13px] text-white/75">
+          {new Intl.DateTimeFormat("en-GB", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          }).format(new Date())}
+        </p>
+        <h1 className="mt-1 text-[26px] leading-tight font-medium text-white sm:text-[30px]">
+          Hi {displayName}
+        </h1>
+        <p className="mt-1 text-[15px] text-white/85">
+          Day End Report
+          <span className="ml-2 rounded-full bg-white/15 px-2.5 py-0.5 text-[11.5px] text-white/90">
+            {isAdmin ? "Whole team" : "Your performance"}
+          </span>
+        </p>
+      </header>
 
-      {/* Action Required Section for Employees */}
-      {role === "employee" && assignedLeads.length > 0 && (
-        <div className="rounded-2xl border border-amber-200/60 bg-amber-50/40 p-5 shadow-xs">
-          <div className="flex items-center gap-2 mb-3">
-            <AlertTriangle className="text-amber-500 shrink-0" size={18} />
-            <h2 className="text-sm font-bold text-slate-900">Action Required: New Assigned Leads</h2>
+      {/* Leads still waiting on this employee — the one thing on this page   */}
+      {/* that is an action rather than a report.                             */}
+      {!isAdmin && awaitingAccept.length > 0 && (
+        <section className="rounded-2xl border border-[#e3d8bf] bg-[#fbf6ea] px-5 py-4">
+          <div className="mb-3 flex items-center gap-2">
+            <AlertTriangle className="shrink-0 text-[#c99a3f]" size={17} />
+            <h2 className="text-[14px] font-medium text-[#6f5a29]">
+              {awaitingAccept.length} lead{awaitingAccept.length === 1 ? "" : "s"} waiting for you to accept
+            </h2>
           </div>
           <div className="space-y-2">
-            {assignedLeads.map(lead => (
-              <div
+            {awaitingAccept.map((lead) => (
+              <button
                 key={lead.id}
+                type="button"
                 onClick={() => setViewingLead(lead)}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-white rounded-xl border border-slate-100 shadow-xs hover:border-[#9a55ff]/40 transition-all cursor-pointer"
+                className="flex w-full flex-col justify-between gap-3 rounded-xl border border-[#efe6d0] bg-white px-4 py-3 text-left transition-colors hover:border-[#8cc3bf] sm:flex-row sm:items-center"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-semibold text-slate-900 text-xs sm:text-sm">{lead.name}</h4>
-                    <span className="bg-blue-50 text-blue-700 border border-blue-100 rounded-md px-1.5 py-0.5 text-[10px] font-semibold">
-                      Assigned
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Source: <span className="font-medium text-slate-700 capitalize">{lead.source.replace(/_/g, " ").toLowerCase()}</span>
-                    {lead.campaignName && (
-                      <> • Campaign: <span className="font-medium text-slate-700">{lead.campaignName}</span></>
-                    )}
+                  <span className="text-[13.5px] text-[#2b3a39]">{lead.name}</span>
+                  <p className="mt-0.5 truncate text-[11.5px] text-[#9aacaa]">
+                    {lead.source.replace(/_/g, " ").toLowerCase()}
+                    {lead.campaignName ? ` · ${lead.campaignName}` : ""}
                   </p>
                 </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  {lead.acceptDeadlineAt && <CountdownBadge deadline={lead.acceptDeadlineAt} />}
+                  <span className="rounded-full bg-[#3f8f8a] px-3.5 py-1.5 text-[12.5px] text-white">
+                    Review &amp; Accept
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
-                <div className="flex items-center gap-3 shrink-0 justify-between sm:justify-end">
-                  {lead.acceptDeadlineAt && (
-                    <CountdownBadge deadline={lead.acceptDeadlineAt} />
-                  )}
-                  <button
-                    onClick={(e) => { e.stopPropagation(); setViewingLead(lead); }}
-                    className="rounded-lg bg-[#9a55ff] hover:bg-[#8944ef] text-white text-xs px-3 py-1.5 font-medium transition-colors"
-                  >
-                    Review & Accept
-                  </button>
+      {/* ---------------------------------------------------------------- */}
+      {/* Headline figures                                                  */}
+      {/* ---------------------------------------------------------------- */}
+      <div className="grid grid-cols-2 divide-[#f0f6f5] overflow-hidden rounded-2xl border border-[#e0eeec] bg-white shadow-[0_1px_2px_rgba(24,60,58,0.04)] sm:grid-cols-3 lg:grid-cols-5 lg:divide-x">
+        <Figure
+          label="Connects MTD"
+          value={kpi.mtd.connects.toLocaleString()}
+          hint={`of ${kpi.mtdTargets.connects.toLocaleString()} target`}
+        />
+        <Figure
+          label="Registrations MTD"
+          value={kpi.mtd.registrations.toLocaleString()}
+          hint={`of ${kpi.mtdTargets.registrations.toLocaleString()} target`}
+        />
+        <Figure
+          label="Meetings MTD"
+          value={kpi.mtd.meetings.toLocaleString()}
+          hint={`of ${kpi.mtdTargets.meetings.toLocaleString()} target`}
+        />
+        <Figure
+          label="Revenue YTD"
+          value={formatMoney(revenueYtd)}
+          hint={`${kpi.ytd.registrations.toLocaleString()} deals closed`}
+          tone={TEAL.deep}
+        />
+        <Figure
+          label="Active Pipeline"
+          value={activePipeline.length.toLocaleString()}
+          hint={`${awaitingAccept.length} awaiting acceptance`}
+        />
+      </div>
+
+      {/* ---------------------------------------------------------------- */}
+      {/* Attendance — layout only                                          */}
+      {/* ---------------------------------------------------------------- */}
+      <AttendanceStrip />
+
+      {/* ---------------------------------------------------------------- */}
+      {/* KPI — month to date                                               */}
+      {/* ---------------------------------------------------------------- */}
+      <SectionCard
+        title="KPI — Month to Date"
+        subtitle="From the 1st of this month until now, against this month's target."
+      >
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+          {kpi.mtdReadings.map((reading) => (
+            <Donut
+              key={reading.metric}
+              actual={reading.actual}
+              target={reading.target}
+              label={reading.label}
+              caption={
+                reading.metric === "connects"
+                  ? "Calls of 1:10 or longer"
+                  : reading.metric === "registrations"
+                    ? "Deals closed"
+                    : "Meetings held"
+              }
+            />
+          ))}
+        </div>
+      </SectionCard>
+
+      {/* ---------------------------------------------------------------- */}
+      {/* KPI — year to date                                                */}
+      {/* ---------------------------------------------------------------- */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.6fr_1fr]">
+        <SectionCard
+          title="KPI — Year to Date"
+          subtitle={`Connects per month. The dashed line is the monthly target of ${kpi.mtdTargets.connects.toLocaleString()}.`}
+        >
+          <BarChart points={connectPoints} height={286} />
+        </SectionCard>
+
+        <SectionCard
+          title="Target Achieved (YTD)"
+          subtitle="The year so far, against the target scaled to the months elapsed."
+        >
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-3 lg:grid-cols-1">
+            {kpi.ytdReadings.map((reading) => (
+              <div key={reading.metric} className="flex items-center gap-4">
+                <Donut
+                  actual={reading.actual}
+                  target={reading.target}
+                  label=""
+                  size={78}
+                  thickness={9}
+                />
+                <div className="min-w-0">
+                  <div className="text-[13px] text-[#2b3a39]">{KPI_METRIC_LABELS[reading.metric]}</div>
+                  <div className="mt-0.5 text-[11.5px] tabular-nums text-[#9aacaa]">
+                    {reading.actual.toLocaleString()} of {reading.target.toLocaleString()}
+                  </div>
                 </div>
               </div>
             ))}
           </div>
-        </div>
-      )}
+        </SectionCard>
+      </div>
 
-      {/* Top 3 Metric Cards - Executive Modern Design */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {stats.map((stat, i) => (
-          <div
-            key={i}
-            className="group relative rounded-3xl p-6 bg-white border border-slate-200/70 shadow-[0_4px_24px_-4px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:shadow-[0_18px_38px_-6px_rgba(0,0,0,0.08)] hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col justify-between"
+      {/* ---------------------------------------------------------------- */}
+      {/* Portfolio                                                         */}
+      {/* ---------------------------------------------------------------- */}
+      <SectionCard
+        title="Current Portfolio (YTD)"
+        subtitle="Closed revenue this year, split by the category recorded on each deal."
+        actions={
+          <span className="rounded-full bg-[#e8f5f3] px-3 py-1 text-[12px] tabular-nums text-[#2f7d78]">
+            {formatMoney(portfolioTotal)}
+          </span>
+        }
+      >
+        {portfolioTotal === 0 ? (
+          <EmptyNote>
+            No closed deals recorded this year yet. The split appears once deals are entered with a
+            portfolio category.
+          </EmptyNote>
+        ) : (
+          <div className="space-y-4">
+            {DEAL_CATEGORIES.map((category) => (
+              <ProgressRow
+                key={category}
+                label={category}
+                value={kpi.portfolio[category] ?? 0}
+                total={portfolioTotal}
+                formatValue={formatMoney}
+              />
+            ))}
+          </div>
+        )}
+      </SectionCard>
+
+      {/* ---------------------------------------------------------------- */}
+      {/* Quick links                                                       */}
+      {/* ---------------------------------------------------------------- */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {quickLinks.map((link) => (
+          <Link
+            key={link.name}
+            href={link.href}
+            className="group flex items-center justify-between gap-3 rounded-xl border border-[#e0eeec] bg-white px-4 py-3.5 transition-colors hover:border-[#8cc3bf]"
           >
-            {/* Ambient Luminous Corner Glow */}
-            <div className={`absolute -top-10 -right-10 w-36 h-36 rounded-full blur-3xl opacity-35 group-hover:opacity-70 group-hover:scale-125 transition-all duration-500 pointer-events-none ${stat.glowClass}`} />
-
-            {/* Top Row: Label & Floating Icon */}
-            <div className="flex items-start justify-between z-10 mb-2">
-              <div>
-                <span className="text-[11px] font-bold tracking-wider uppercase text-slate-400">
-                  {stat.label}
-                </span>
-                <div className="mt-1 text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-                  {stat.value}
-                </div>
-              </div>
-
-              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border shadow-xs transition-all duration-300 group-hover:scale-105 ${stat.iconContainerClass}`}>
-                <stat.icon size={22} className={stat.iconClass} />
-              </div>
-            </div>
-
-            {/* Micro Sparkline */}
-            <div className="my-2 z-10">
-              <svg className="w-full h-8 overflow-visible" viewBox="0 0 240 40" fill="none">
-                <defs>
-                  <linearGradient id={`spark-grad-${i}`} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={stat.sparklineColor} stopOpacity="0.3" />
-                    <stop offset="100%" stopColor={stat.sparklineColor} stopOpacity="0.0" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d={stat.sparklineAreaPath}
-                  fill={`url(#spark-grad-${i})`}
-                />
-                <path
-                  d={stat.sparklinePath}
-                  stroke={stat.sparklineColor}
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </div>
-
-            {/* Bottom Row: Breakdown & Badge */}
-            <div className="pt-3 border-t border-slate-100/90 flex items-center justify-between gap-2 z-10">
-              <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
-                <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${stat.dotClass}`} />
-                <span>{stat.trend}</span>
-              </div>
-              {stat.badge && (
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${stat.badgeClass}`}>
-                  {stat.badge}
-                </span>
-              )}
-            </div>
-          </div>
+            <span className="flex min-w-0 items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#e8f5f3] text-[#2f7d78]">
+                <link.icon size={16} />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-[13.5px] text-[#2b3a39]">{link.name}</span>
+                <span className="block truncate text-[11.5px] text-[#9aacaa]">{link.badge}</span>
+              </span>
+            </span>
+            <ArrowRight
+              size={15}
+              className="shrink-0 text-[#c3d7d5] transition-transform group-hover:translate-x-0.5 group-hover:text-[#3f8f8a]"
+            />
+          </Link>
         ))}
       </div>
-
-      {/* Main Feature Cards with Folder Shape Subfields in Pairs of 3 */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-7">
-        {features.map((feature, i) => (
-          <div key={i} className="flex flex-col gap-4">
-            {/* Parent Feature Card with uniform height for perfect alignment */}
-            <Link href={feature.href} className="group block">
-              <SpotlightCard
-                spotlightColor="rgba(16, 185, 129, 0.16)"
-                className="p-6 h-[175px] flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_30px_rgba(16,185,129,0.08)]"
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/80">
-                    <feature.icon size={18} />
-                  </div>
-                  <ChevronRight size={16} className="text-slate-300 group-hover:text-emerald-500 group-hover:translate-x-0.5 transition-all" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-slate-800 text-sm mb-1.5 group-hover:text-emerald-600 transition-colors">
-                    {feature.name}
-                  </h3>
-                  <p className="text-xs text-slate-500 leading-relaxed line-clamp-2">
-                    {feature.description}
-                  </p>
-                </div>
-              </SpotlightCard>
-            </Link>
-
-            {/* Folder Shape Subfield Square Cards with SpotlightCard hover effect */}
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-              {feature.subfields.map((sub, sIdx) => (
-                <Link
-                  key={sIdx}
-                  href={sub.href}
-                  className="group/folder block"
-                >
-                  <SpotlightCard
-                    spotlightColor="rgba(16, 185, 129, 0.18)"
-                    className="aspect-square rounded-2xl p-3 flex flex-col justify-between items-center text-center shadow-[0_2px_8px_-2px_rgba(0,0,0,0.03)] hover:shadow-[0_10px_25px_-4px_rgba(16,185,129,0.12)] hover:-translate-y-1 transition-all duration-200"
-                  >
-                    {/* Folder Tab Aesthetic Header */}
-                    <div className="w-full flex items-center justify-between z-10">
-                      <div className="flex items-center gap-1">
-                        <div className="w-4 h-1.5 rounded-full bg-slate-200 group-hover/folder:bg-emerald-400 transition-colors" />
-                        <div className="w-1.5 h-1.5 rounded-full bg-slate-200 group-hover/folder:bg-emerald-300 transition-colors" />
-                      </div>
-                      {sub.badge && (
-                        <span className="text-[9px] font-bold text-slate-400 group-hover/folder:text-emerald-600 bg-slate-50 group-hover/folder:bg-emerald-50 px-1.5 py-0.5 rounded-md border border-slate-100 group-hover/folder:border-emerald-100 transition-colors truncate max-w-[45px]">
-                          {sub.badge}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Folder Center Icon */}
-                    <div className="w-8 h-8 rounded-xl bg-slate-50 border border-slate-100/80 flex items-center justify-center text-slate-600 group-hover/folder:bg-emerald-50 group-hover/folder:border-emerald-200 group-hover/folder:text-emerald-600 group-hover/folder:scale-110 transition-all duration-200 z-10">
-                      <sub.icon size={15} />
-                    </div>
-
-                    {/* Subfield Label */}
-                    <div className="w-full z-10">
-                      <span className="block text-[11px] font-semibold text-slate-700 group-hover/folder:text-emerald-600 transition-colors truncate leading-tight">
-                        {sub.name}
-                      </span>
-                    </div>
-                  </SpotlightCard>
-                </Link>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Footer info */}
-      <footer className="pt-6 pb-2 text-center text-xs text-slate-400">
-        <p>&copy; {new Date().getFullYear()} Leadway CRM. Built with Purple Template Architecture.</p>
-      </footer>
 
       {viewingLead && (
         <LeadDetailModal
-          lead={leads.find((l) => l.id === viewingLead.id) || viewingLead}
+          lead={leads.find((lead) => lead.id === viewingLead.id) ?? viewingLead}
           onClose={() => setViewingLead(null)}
           getIdToken={getIdToken}
           userRole={role as "employee" | "admin"}

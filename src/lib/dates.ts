@@ -88,6 +88,40 @@ export function startOfKarachiWeek(at: Date): Date {
   return startOfKarachiDay(at, daysSinceMonday);
 }
 
+/** Midnight in Karachi on 1 January of the year containing `at`. */
+export function startOfKarachiYear(at: Date): Date {
+  const p = karachiParts(at);
+  const localMidnightAsUtc = Date.UTC(p.year, 0, 1, 0, 0, 0);
+  const localNowAsUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return new Date(localMidnightAsUtc - (localNowAsUtc - at.getTime()));
+}
+
+/**
+ * The `YYYY-MM` bucket an instant belongs to, in business-local terms.
+ *
+ * KPI counters are keyed by this, so a follow-up logged at 2am Karachi on the
+ * 1st lands in the new month rather than in the previous one via UTC.
+ */
+export function karachiMonthKey(at: Date = new Date()): string {
+  const p = karachiParts(at);
+  return `${p.year}-${String(p.month).padStart(2, '0')}`;
+}
+
+export function karachiYear(at: Date = new Date()): number {
+  return karachiParts(at).year;
+}
+
+/** 1 in January, 12 in December — the divisor for a year-to-date target. */
+export function karachiMonthsElapsed(at: Date = new Date()): number {
+  return karachiParts(at).month;
+}
+
+/** The calendar day an instant falls on in Karachi, as `YYYY-MM-DD`. */
+export function karachiDayKey(at: Date = new Date()): string {
+  const p = karachiParts(at);
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+}
+
 export function resolveRange(key: RangeKey, now: Date = new Date()): DateRange {
   switch (key) {
     case 'TODAY':

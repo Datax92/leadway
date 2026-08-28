@@ -6,6 +6,8 @@ import { runAction, UserFacingError, type ActionResult } from "@/lib/actionResul
 import { parseMoney } from "@/lib/money";
 import { toE164Digits } from "@/lib/phone";
 import { isTerminal } from "@/lib/leadStatus";
+import { karachiMonthKey } from "@/lib/dates";
+import { normalizeDealCategory } from "@/lib/constants/deals";
 import { FieldValue, Transaction } from "firebase-admin/firestore";
 
 /**
@@ -34,6 +36,8 @@ export interface DealEntryInput {
   amountReceived: number;
   payableAmount: number;
   paymentMethod?: string;
+  /** Rental / Installment / Investment — drives the portfolio breakdown. */
+  dealCategory?: string;
   dealDate?: string; // ISO date (yyyy-mm-dd) from the form
   notes?: string;
 }
@@ -81,6 +85,8 @@ export async function closeDeal(
     }
 
     const dealDate = parseDealDate(input.dealDate);
+    const dealCategory = normalizeDealCategory(input.dealCategory);
+    const monthKey = karachiMonthKey(dealDate);
 
     return adminDb.runTransaction(async (t: Transaction) => {
       const leadRef = adminDb.collection("leads").doc(leadId);
@@ -127,6 +133,7 @@ export async function closeDeal(
 
         serviceDescription,
         paymentMethod: input.paymentMethod || "Cash",
+        dealCategory,
         notes: (input.notes ?? "").trim() || null,
 
         amountReceived,
@@ -147,6 +154,27 @@ export async function closeDeal(
         closedAt: FieldValue.serverTimestamp(),
         closedDealId: leadId,
       });
+
+      // A closed deal is a "Client Registration" on the KPI dashboard. Counted
+      // in the month of the deal date, and credited to the employee who worked
+      // the lead — the same person the revenue above is credited to.
+      t.set(
+        adminDb
+          .collection("users")
+          .doc(lead.assignedUserId)
+          .collection("kpiMonths")
+          .doc(monthKey),
+        {
+          monthKey,
+          registrations: FieldValue.increment(1),
+          revenue: FieldValue.increment(amountReceived),
+          // Nested map rather than a dotted key: in set({merge:true}) a dotted
+          // string is a literal field name, only update() reads it as a path.
+          portfolio: { [dealCategory]: FieldValue.increment(amountReceived) },
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
 
       t.create(leadRef.collection("events").doc(), {
         type: "DEAL_CLOSED",

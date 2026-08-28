@@ -54,6 +54,15 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if isAdmin() || isSelf(userId);
       allow write: if false;
+
+      // Monthly KPI counters (connects, registrations, meetings, revenue).
+      // Same scope as the profile itself: an employee sees their own numbers,
+      // never a colleague's. Written only by the server, inside the same
+      // transaction as the follow-up or deal that caused the increment.
+      match /kpiMonths/{monthId} {
+        allow read: if isAdmin() || isSelf(userId);
+        allow write: if false;
+      }
     }
 
     match /campaigns/{campaignId} {

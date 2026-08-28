@@ -430,3 +430,94 @@ on a modal opened from a table row.
 - **Validation**: `typecheck` 0 errors, `test` 40/40, `build` 32 routes, `eslint src`
   unchanged at 11 pre-existing errors. Verified in Chromium at 1440 — no horizontal
   overflow, all three screens against the reference.
+
+### 2026-08-28 — Day End Report dashboard + the KPI module
+
+**What a KPI is here**, because the client asked and the code now depends on it:
+MTD = month-to-date (the 1st until now), YTD = year-to-date (1 Jan until now), and a
+KPI percentage is simply **actual ÷ target**. Every figure on the dashboard is that
+one ratio, which is why `lib/kpi.ts` takes `actual` and `target` everywhere rather
+than a pre-computed percentage.
+
+Three metrics, each a count plus a target an admin sets:
+
+| KPI | Counted from | Target |
+|-----|--------------|--------|
+| Connects | follow-ups with a typed call duration ≥ **1:10** | per employee, per month |
+| Client Registration | closed deals (lead reaches CLOSED_WON) | per employee, per month |
+| Meeting | follow-ups with the new "Meeting held" box ticked | per employee, per month |
+
+Company defaults are 200 / 8 / 20 a month (`DEFAULT_KPI_TARGETS`), overridable per
+person in the directory's Edit form. **YTD target = monthly target × months elapsed**,
+so January is judged against one month and December against twelve.
+
+**The connect rule (≥ 70s).** `CONNECT_MIN_SECONDS = 70`. There is no telephony
+integration, so the employee types the duration into the follow-up form (minutes +
+seconds) and the `connect` flag is computed **server-side** from it — never read from
+the client payload, so the KPI cannot be inflated by a crafted request. `callMade`
+without a duration is rejected. The form shows live whether the current figure will
+count, and the saved banner says which way it went.
+
+**One follow-up per lead per day.** Enforced in the `addFollowUp` transaction by an
+indexed equality read on a new `dayKey` field (`YYYY-MM-DD` in Karachi, derived from
+`occurredAt`), so it is a single-document lookup rather than a subcollection scan.
+**Admins are exempt** — an admin correcting or back-filling a record is a different
+act from an employee padding their activity count. The UI disables "Add Note" with a
+"Logged Today" label rather than letting the write fail.
+
+**Counters, not scans.** Follow-ups and deals increment
+`users/{uid}/kpiMonths/{YYYY-MM}` inside the *same transaction* as the work they
+count, so the figures cannot drift, and reading a year costs one small query instead
+of a collection-group scan across every lead the employee ever touched. Counters are
+credited to `lead.assignedUserId`, not the author — an admin filing on someone's
+behalf must not move their own numbers, matching how `closeDeal` credits revenue.
+Historical imports count in the month the work actually happened, so a backfilled
+March deal lands in March instead of distorting this month.
+
+**Automatic priority.** `kpiScore` weights the three attainments 40/40/20 with each
+capped at 150% first — without the cap one runaway metric (788% on meetings) would
+mask two failing ones. `recalculatePriorities` ranks the active roster by this month's
+score and assigns lane priorities 1..N, best first. **Employees an admin has pinned
+keep their priority**: setting one by hand sets `autoPriority: false`, otherwise the
+next run would silently undo the admin's decision. Ties break on uid so repeated runs
+do not shuffle the lane. Shared by the admin's "Recalculate Priority" button and a new
+nightly cron (`/api/cron/recalculate-priorities`, 00:30 Karachi) so a manual run and a
+scheduled one cannot produce different lanes.
+
+**Deal category.** Deals now carry Rental / Installment / Investment
+(`lib/constants/deals.ts`), captured at the point of sale because it cannot be
+inferred afterwards from the amounts. Feeds "Current Portfolio (YTD)".
+
+**The dashboard** (`/home`) is rebuilt as the Day End Report: "Hi {name}" — the real
+name from the user's own profile document, falling back to a title-cased email local
+part — a five-figure strip, Attendance, KPI (MTD) donuts, KPI (YTD) bars with a target
+rule, Target Achieved (YTD), and the portfolio split. Admin sees the team summed
+(targets add up too); an employee sees only their own. `components/dashboard/` holds
+the primitives: a donut clamps its *arc* at 100% but prints the real number, because a
+ring that wrapped twice would be indistinguishable from 100%.
+
+**Attendance is layout only, by instruction.** Nothing reads or writes, no figure is
+derived from lead data, and the panel says so on its face. The month grid is generated
+from the calendar; when the backend lands, the only change is passing a real `days`
+array — the shape is already a day record's shape.
+
+**Found and fixed (from the previous round, caught by this round's browser test):**
+opening Edit from the employee dossier put the edit form at `z-100` behind the
+dossier's own `z-110` backdrop, so nothing in the form could be clicked. The dossier
+now closes when Edit opens.
+
+**Also fixed:** `useTeamKpi`'s per-employee listeners were being returned from inside
+an `onSnapshot` callback, where the return value is discarded — that leaked a listener
+per roster update. They are now held outside and torn down explicitly.
+
+**Not built, deliberately:** the Add Employee form does not set targets (new employees
+take the company defaults; the admin edits after). Historical imports never count as
+Connects — the threshold cannot be verified after the fact.
+
+- **Validation**: `typecheck` 0 errors, `test` 67/67 (40 → 67; 27 new covering the
+  70-second boundary, the attainment cap, rank stability and month keys), `build` 33
+  routes, `eslint src` down to 7 pre-existing errors (from 11; the two `any` in
+  `employees.ts` went with the rewrite). Verified in Chromium at 1440 / 390: a call at
+  1:05 reads "Not a connect", at 1:10 "Counts as a connect", the saved entry carries a
+  Connect badge, a second same-day follow-up is refused, and cutting an employee's
+  targets and recalculating moved two people in the lane.

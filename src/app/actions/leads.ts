@@ -11,7 +11,8 @@ import {
   ADMIN_ASSIGN_WINDOW_MS,
   ACCEPT_WINDOW_MINUTES,
 } from "@/lib/constants/distribution";
-import { startOfKarachiDay } from "@/lib/dates";
+import { startOfKarachiDay, karachiDayKey, karachiMonthKey } from "@/lib/dates";
+import { normalizeDealCategory } from "@/lib/constants/deals";
 
 /**
  * Manual assignment inside the 5-minute window (FR-8, BR-4).
@@ -310,6 +311,7 @@ export async function createLead(
       payableAmount: number;
       paymentMethod: string;
       dealDate: string;
+      dealCategory?: string;
       notes?: string;
     };
   }
@@ -433,9 +435,31 @@ export async function createLead(
             message: fu.message.trim(),
             callMade: fu.callMade,
             callCount: fu.callMade ? 1 : 0,
+            // An imported record has no timed duration, so it is activity but
+            // never a Connect — the threshold cannot be verified after the fact.
+            durationSeconds: 0,
+            connect: false,
+            meetingHeld: false,
+            dayKey: karachiDayKey(fuDate),
             actorUid: input.assignedUserId || admin.uid,
             occurredAt: fuDate,
           });
+
+          if (input.assignedUserId && fu.callMade) {
+            t.set(
+              adminDb
+                .collection("users")
+                .doc(input.assignedUserId)
+                .collection("kpiMonths")
+                .doc(karachiMonthKey(fuDate)),
+              {
+                monthKey: karachiMonthKey(fuDate),
+                calls: FieldValue.increment(1),
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+          }
 
           t.create(leadRef.collection("events").doc(), {
             type: "FOLLOW_UP_ADDED",
@@ -480,6 +504,7 @@ export async function createLead(
           },
           serviceDescription: input.deal.serviceDescription.trim(),
           paymentMethod: input.deal.paymentMethod || "Cash",
+          dealCategory: normalizeDealCategory(input.deal.dealCategory),
           notes: input.deal.notes?.trim() || null,
           amountReceived,
           payableAmount,
@@ -490,6 +515,29 @@ export async function createLead(
           dealDate,
           enteredAt: creationTime,
         });
+
+        // Counted in the month the deal actually happened, so a backfilled
+        // March sale lands in March rather than distorting this month's KPI.
+        if (input.assignedUserId) {
+          const dealMonth = karachiMonthKey(dealDate);
+          t.set(
+            adminDb
+              .collection("users")
+              .doc(input.assignedUserId)
+              .collection("kpiMonths")
+              .doc(dealMonth),
+            {
+              monthKey: dealMonth,
+              registrations: FieldValue.increment(1),
+              revenue: FieldValue.increment(amountReceived),
+              portfolio: {
+                [normalizeDealCategory(input.deal.dealCategory)]: FieldValue.increment(amountReceived),
+              },
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
 
         t.create(leadRef.collection("events").doc(), {
           type: "DEAL_CLOSED",

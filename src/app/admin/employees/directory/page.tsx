@@ -18,13 +18,14 @@ import { useFinancials } from "@/hooks/useFinancials";
 import { buildEmployeeMetrics, type EmployeeMetrics } from "@/lib/metrics";
 import { formatMoney } from "@/lib/money";
 import { initialsOf } from "@/lib/leadDisplay";
-import { updateEmployee } from "@/lib/clientActions";
+import { updateEmployee, recalculateEmployeePriorities } from "@/lib/clientActions";
 import { JOB_TITLES } from "@/lib/constants/roles";
 import { MAX_PRIORITY } from "@/lib/constants/distribution";
+import { DEFAULT_KPI_TARGETS, KPI_METRICS, KPI_METRIC_LABELS, type KpiTargets } from "@/lib/kpi";
 import { Banner, FullPageSpinner } from "@/components/admin/AdminShared";
 import { Modal } from "@/components/ui/Modal";
 import { LabelledInput } from "@/components/admin/AdminShared";
-import { Search, Plus, Users } from "lucide-react";
+import { Search, Plus, Users, RefreshCw } from "lucide-react";
 import {
   TealHeader,
   TealHeaderButton,
@@ -67,7 +68,9 @@ export default function EmployeeDirectoryPage() {
   const [editPassword, setEditPassword] = useState("");
   const [editPriority, setEditPriority] = useState(MAX_PRIORITY);
   const [editJobTitle, setEditJobTitle] = useState<string>(JOB_TITLES[0]);
+  const [editTargets, setEditTargets] = useState<KpiTargets>(DEFAULT_KPI_TARGETS);
   const [busy, setBusy] = useState(false);
+  const [recalculating, setRecalculating] = useState(false);
 
   const metrics = useMemo(
     () => buildEmployeeMetrics(employees, leads, allDeals),
@@ -107,12 +110,45 @@ export default function EmployeeDirectoryPage() {
   }, [metrics]);
 
   const openEdit = (emp: EmployeeMetrics) => {
+    // Close the dossier first. It renders at z-110 and the edit form at z-100,
+    // so leaving both open puts the form behind the dossier's own backdrop and
+    // nothing in it can be clicked.
+    setSelected(null);
     setEditing(emp);
     setEditName(emp.name);
     setEditEmail(emp.email);
     setEditPassword("");
     setEditPriority(emp.priority);
     setEditJobTitle(emp.jobTitle);
+    setEditTargets({ ...DEFAULT_KPI_TARGETS, ...emp.targets });
+  };
+
+  /**
+   * Re-ranks the lane from this month's KPIs. Only employees left on automatic
+   * move; anyone whose priority an admin has set by hand keeps it.
+   */
+  const runRecalculation = async () => {
+    setRecalculating(true);
+    setBanner(null);
+    try {
+      const res = await recalculateEmployeePriorities(await getIdToken());
+      if (res.ok) {
+        const moved = res.data?.changes.length ?? 0;
+        setBanner({
+          tone: "success",
+          text:
+            moved === 0
+              ? `Priorities recalculated — the lane order is unchanged (${res.data?.evaluated ?? 0} on automatic).`
+              : `Priorities recalculated — ${moved} employee${moved === 1 ? "" : "s"} moved.`,
+        });
+      } else {
+        setBanner({ tone: "error", text: res.error || "Could not recalculate priorities." });
+      }
+    } catch {
+      setBanner({ tone: "error", text: "Network error." });
+    } finally {
+      setRecalculating(false);
+    }
   };
 
   const submitEdit = async (e: React.FormEvent) => {
@@ -126,6 +162,7 @@ export default function EmployeeDirectoryPage() {
         password: editPassword || undefined,
         priority: editPriority !== editing.priority ? editPriority : undefined,
         jobTitle: editJobTitle !== editing.jobTitle ? editJobTitle : undefined,
+        targets: editTargets,
       });
       if (res.ok) {
         setBanner({ tone: "success", text: "Employee updated." });
@@ -151,10 +188,20 @@ export default function EmployeeDirectoryPage() {
         eyebrow="Directory"
         title="Employee Directory"
         actions={
-          <TealHeaderButton onClick={() => setAddOpen(true)}>
-            <Plus size={17} strokeWidth={2.2} />
-            <span>New Employee</span>
-          </TealHeaderButton>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <TealHeaderButton onClick={runRecalculation} disabled={recalculating}>
+              <RefreshCw
+                size={16}
+                strokeWidth={2.2}
+                className={recalculating ? "animate-spin" : undefined}
+              />
+              <span>{recalculating ? "Recalculating…" : "Recalculate Priority"}</span>
+            </TealHeaderButton>
+            <TealHeaderButton onClick={() => setAddOpen(true)}>
+              <Plus size={17} strokeWidth={2.2} />
+              <span>New Employee</span>
+            </TealHeaderButton>
+          </div>
         }
       />
 
@@ -373,6 +420,44 @@ export default function EmployeeDirectoryPage() {
                 </option>
               ))}
             </select>
+            <p className="text-xs text-slate-500">
+              {editing?.autoPriority === false
+                ? "Set by hand — automatic recalculation will not move this employee."
+                : "Currently automatic. Changing it here pins it until you clear the pin."}
+            </p>
+          </div>
+
+          {/* Monthly KPI targets — the denominator of every percentage on the
+              Day End Report. Changing one changes what "100%" means for this
+              employee, and therefore where they rank in the lane. */}
+          <div className="w-full space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="text-sm font-semibold text-slate-700">Monthly KPI Targets</div>
+            <div className="grid grid-cols-3 gap-2.5">
+              {KPI_METRICS.map((metric) => (
+                <label key={metric} className="block space-y-1">
+                  <span className="block text-[11px] text-slate-500">
+                    {KPI_METRIC_LABELS[metric]}
+                  </span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100000"
+                    value={editTargets[metric]}
+                    onChange={(e) =>
+                      setEditTargets((prev) => ({
+                        ...prev,
+                        [metric]: Math.max(1, Number(e.target.value) || 1),
+                      }))
+                    }
+                    disabled={busy}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-medium tabular-nums text-slate-900 outline-none transition-all focus:border-emerald-700 focus:ring-4 focus:ring-emerald-700/10"
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-slate-500">
+              Year-to-date targets are these figures multiplied by the months elapsed.
+            </p>
           </div>
 
           <div className="pt-2">

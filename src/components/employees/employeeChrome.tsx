@@ -73,14 +73,17 @@ export function TealHeader({
 export function TealHeaderButton({
   onClick,
   children,
+  disabled = false,
 }: {
   onClick: () => void;
   children: React.ReactNode;
+  disabled?: boolean;
 }) {
   return (
     <button
       onClick={onClick}
-      className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-[13.5px] text-[#2f7d78] transition-colors hover:bg-[#eafaf8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+      disabled={disabled}
+      className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-[13.5px] text-[#2f7d78] transition-colors hover:bg-[#eafaf8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60"
     >
       {children}
     </button>

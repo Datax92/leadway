@@ -4,8 +4,16 @@ import { adminDb, adminAuth } from "@/lib/firebase/server";
 import { requireAdmin } from "@/lib/firebase/serverAuth";
 import { MIN_PRIORITY, MAX_PRIORITY } from "@/lib/constants/distribution";
 import { normalizeJobTitle } from "@/lib/constants/roles";
+import type { KpiTargets } from "@/lib/kpi";
+import {
+  normalizeTargets,
+  recalculatePriorities,
+  type PriorityChange,
+} from "@/lib/server/recalcPriorities";
 import { runAction, UserFacingError, type ActionResult } from "@/lib/actionResult";
 import { FieldValue } from "firebase-admin/firestore";
+
+export type { PriorityChange };
 
 export interface CreateEmployeeInput {
   name: string;
@@ -16,6 +24,8 @@ export interface CreateEmployeeInput {
   jobTitle?: string;
   /** Employees can be created paused so they sit out the rotation until ready. */
   status?: "ACTIVE" | "DISABLED";
+  /** Monthly KPI targets. Falls back to the company defaults when omitted. */
+  targets?: Partial<KpiTargets>;
 }
 
 /**
@@ -46,6 +56,7 @@ export async function createEmployee(
     const priority = normalizePriority(input.priority);
     const jobTitle = normalizeJobTitle(input.jobTitle);
     const status = input.status === "DISABLED" ? "DISABLED" : "ACTIVE";
+    const targets = normalizeTargets(input.targets);
 
     if (!name) {
       throw new UserFacingError("Enter the employee's name.");
@@ -81,6 +92,10 @@ export async function createEmployee(
         jobTitle,
         priority,
         status,
+        targets,
+        // New joiners start on automatic priority; an admin pins them by
+        // setting a priority by hand, which clears this flag.
+        autoPriority: true,
         createdAt: FieldValue.serverTimestamp(),
         createdByUid: admin.uid,
       });
@@ -110,7 +125,49 @@ export async function setEmployeePriority(
       throw new UserFacingError("That employee no longer exists.");
     }
 
-    await userRef.update({ priority: next });
+    // Setting a priority by hand pins it. Otherwise the next KPI
+    // recalculation would silently undo what the admin just did.
+    await userRef.update({ priority: next, autoPriority: false });
+  });
+}
+
+/** Puts an employee's lane priority back under KPI control (FR-1, BR-2). */
+export async function setEmployeeAutoPriority(
+  token: string,
+  uid: string,
+  auto: boolean
+): Promise<ActionResult> {
+  return runAction("setEmployeeAutoPriority", async () => {
+    await requireAdmin(token);
+
+    const userRef = adminDb.collection("users").doc(uid);
+    const snap = await userRef.get();
+    if (!snap.exists || snap.data()?.role !== "employee") {
+      throw new UserFacingError("That employee no longer exists.");
+    }
+
+    await userRef.update({ autoPriority: Boolean(auto) });
+  });
+}
+
+/** Sets one employee's monthly KPI targets. */
+export async function setEmployeeTargets(
+  token: string,
+  uid: string,
+  targets: Partial<KpiTargets>
+): Promise<ActionResult<{ targets: KpiTargets }>> {
+  return runAction("setEmployeeTargets", async () => {
+    await requireAdmin(token);
+
+    const userRef = adminDb.collection("users").doc(uid);
+    const snap = await userRef.get();
+    if (!snap.exists || snap.data()?.role !== "employee") {
+      throw new UserFacingError("That employee no longer exists.");
+    }
+
+    const next = normalizeTargets(targets);
+    await userRef.update({ targets: next });
+    return { targets: next };
   });
 }
 
@@ -133,11 +190,18 @@ export async function setEmployeeName(
   });
 }
 
-/** Updates comprehensive employee info (name, email, password, priority). */
+/** Updates comprehensive employee info (name, email, password, priority, targets). */
 export async function updateEmployee(
   token: string,
   uid: string,
-  input: { name?: string; email?: string; password?: string; priority?: number; jobTitle?: string }
+  input: {
+    name?: string;
+    email?: string;
+    password?: string;
+    priority?: number;
+    jobTitle?: string;
+    targets?: Partial<KpiTargets>;
+  }
 ): Promise<ActionResult> {
   return runAction("updateEmployee", async () => {
     await requireAdmin(token);
@@ -155,7 +219,7 @@ export async function updateEmployee(
       throw new UserFacingError("The password must be at least 8 characters.");
     }
 
-    const authUpdates: any = {};
+    const authUpdates: Record<string, string> = {};
     if (name !== undefined) authUpdates.displayName = name;
     if (email !== undefined) authUpdates.email = email;
     if (password) authUpdates.password = password;
@@ -175,11 +239,15 @@ export async function updateEmployee(
       }
     }
 
-    const dbUpdates: any = {};
+    const dbUpdates: Record<string, unknown> = {};
     if (name !== undefined) dbUpdates.name = name;
     if (email !== undefined) dbUpdates.email = email;
-    if (priority !== undefined) dbUpdates.priority = priority;
+    if (priority !== undefined) {
+      dbUpdates.priority = priority;
+      dbUpdates.autoPriority = false; // Same pinning rule as setEmployeePriority.
+    }
     if (jobTitle !== undefined) dbUpdates.jobTitle = jobTitle;
+    if (input.targets !== undefined) dbUpdates.targets = normalizeTargets(input.targets);
 
     if (Object.keys(dbUpdates).length > 0) {
       const userRef = adminDb.collection("users").doc(uid);
@@ -256,10 +324,28 @@ export async function enableEmployee(token: string, uid: string): Promise<Action
   });
 }
 
+/**
+ * Re-ranks the lane from this month's KPI performance.
+ *
+ * The work itself lives in `lib/server/recalcPriorities` so the nightly cron
+ * runs exactly the same code path; this is only the admin-authorised entry.
+ */
+export async function recalculateEmployeePriorities(
+  token: string
+): Promise<ActionResult<{ changes: PriorityChange[]; evaluated: number }>> {
+  return runAction("recalculateEmployeePriorities", async () => {
+    const admin = await requireAdmin(token);
+    const { changes, evaluated } = await recalculatePriorities(admin.uid);
+    return { changes, evaluated };
+  });
+}
+
 function normalizePriority(value: unknown): number {
   const priority = Math.floor(Number(value));
   if (!Number.isFinite(priority) || priority < MIN_PRIORITY || priority > MAX_PRIORITY) {
-    throw new UserFacingError("Priority must be a number between 1 and 20.");
+    throw new UserFacingError(
+      `Priority must be a number between ${MIN_PRIORITY} and ${MAX_PRIORITY}.`
+    );
   }
   return priority;
 }
