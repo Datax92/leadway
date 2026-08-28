@@ -5,6 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useProtectedRoute } from "@/hooks/useProtectedRoute";
 import { useLeads } from "@/hooks/useLeads";
 import { useFinancials } from "@/hooks/useFinancials";
+import { DEFAULT_JOB_TITLE } from "@/lib/constants/roles";
 import { buildEmployeeMetrics } from "@/lib/metrics";
 import { FullPageSpinner, Kpi } from "@/components/admin/AdminShared";
 import { DollarSign, BarChart3, Target, Activity } from "lucide-react";
@@ -18,7 +19,7 @@ export default function MyStatsPage() {
 
   const myMetrics = useMemo(() => {
     if (!user?.uid) return null;
-    const metricsArray = buildEmployeeMetrics([{ uid: user.uid, email: user.email || "", name: user.email?.split("@")[0] || "Me", status: "ACTIVE", priority: 1 }], leads, allDeals);
+    const metricsArray = buildEmployeeMetrics([{ uid: user.uid, email: user.email || "", name: user.email?.split("@")[0] || "Me", status: "ACTIVE", priority: 1, jobTitle: DEFAULT_JOB_TITLE }], leads, allDeals);
     return metricsArray[0] || null;
   }, [user, leads, allDeals]);
 

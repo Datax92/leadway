@@ -397,3 +397,36 @@ and is unaffected.
   unchanged at 11 pre-existing errors. Verified in Chromium: admin assign takes a NEW lead to
   ACCEPTED with no accept banner; an auto-assigned lead shows "5 minutes to accept" with a Force
   Accept button; priority dropdown renders 1–10.
+
+### 2026-08-28 — Employee Directory rebuilt to the teal design
+
+Three screens rebuilt pixel-to-reference: the directory list, Add Employee, and the
+employee performance dossier.
+
+- `src/components/employees/employeeChrome.tsx` — shared `TealHeader`, `StatStrip`,
+  `WonLost`, `LeadStatusPill`, `EmployeeStatePill`. All three screens render the same
+  teal bar and figure strip, so they cannot drift. `StatStrip` has a `dense` variant:
+  six figures in a modal drop to 21px rather than letting "Rs 1,650,000" ellipsise
+  into a wrong number.
+- `src/components/employees/AddEmployeeModal.tsx` — teal header, Generate button
+  (crypto random, unambiguous alphabet), show/hide password, Role select, Active /
+  Inactive segmented control, lane priority.
+- `src/components/employees/EmployeeDetailModal.tsx` — identity header with status +
+  priority pills and `email · role · joined`, 6-figure strip, and Assigned Leads /
+  Deals Closed / Activity tabs.
+- Directory page is full-bleed with a search + All/Active/Inactive segmented filter.
+  Headline totals describe the whole roster, not the filter — a number that moved on
+  clicking "Inactive" would read as the team having shrunk.
+
+**Schema:** employees gained `jobTitle` (`src/lib/constants/roles.ts`), distinct from the
+auth `role` field on the same document — it carries no permissions. Threaded through
+`createEmployee` / `updateEmployee`, the hook, metrics, clientActions and the demo store.
+`createEmployee` also accepts a starting `status`, so an employee can be created paused.
+
+**Activity tab** is reconstructed from each lead's own counters and timestamps. A true
+per-action feed would mean reading every lead's `events` subcollection — a read per lead
+on a modal opened from a table row.
+
+- **Validation**: `typecheck` 0 errors, `test` 40/40, `build` 32 routes, `eslint src`
+  unchanged at 11 pre-existing errors. Verified in Chromium at 1440 — no horizontal
+  overflow, all three screens against the reference.

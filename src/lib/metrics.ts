@@ -20,6 +20,8 @@ export interface EmployeeMetrics {
   email: string;
   priority: number;
   status: 'ACTIVE' | 'DISABLED';
+  jobTitle: string;
+  createdAt?: EmployeeData['createdAt'];
 
   assigned: number;
   accepted: number;
@@ -90,6 +92,8 @@ export function buildEmployeeMetrics(
       email: employee.email,
       priority: employee.priority,
       status: employee.status,
+      jobTitle: employee.jobTitle,
+      createdAt: employee.createdAt,
 
       assigned: own.length,
       accepted: own.filter((lead) => Boolean(lead.acceptedAt)).length,

@@ -10,6 +10,7 @@ import type { CampaignRecord } from '@/hooks/useCampaigns';
 import type { LeadStatus } from '@/lib/leadStatus';
 import { ADMIN_ASSIGN_WINDOW_MS } from '@/lib/constants/distribution';
 import { startOfKarachiDay } from '@/lib/dates';
+import { normalizeJobTitle } from '@/lib/constants/roles';
 
 /**
  * Demo mode — a fully interactive walkthrough with no backend at all.
@@ -130,10 +131,10 @@ interface DemoState {
 
 function seed(): DemoState {
   const employees: EmployeeData[] = [
-    { uid: 'demo-emp-1', name: 'Ayesha Khan', email: 'ayesha@crm.com', priority: 1, status: 'ACTIVE' },
-    { uid: 'demo-emp-2', name: 'Bilal Ahmed', email: 'bilal@crm.com', priority: 2, status: 'ACTIVE' },
-    { uid: 'demo-emp-3', name: 'Sana Malik', email: 'sana@crm.com', priority: 3, status: 'ACTIVE' },
-    { uid: 'demo-emp-4', name: 'Faisal Siddiqui', email: 'faisal@crm.com', priority: 4, status: 'DISABLED' },
+    { uid: 'demo-emp-1', name: 'Ayesha Khan', email: 'ayesha@crm.com', priority: 1, status: 'ACTIVE', jobTitle: 'Senior Sales Executive', createdAt: daysAgo(120) },
+    { uid: 'demo-emp-2', name: 'Bilal Ahmed', email: 'bilal@crm.com', priority: 2, status: 'ACTIVE', jobTitle: 'Sales Executive', createdAt: daysAgo(80) },
+    { uid: 'demo-emp-3', name: 'Sana Malik', email: 'sana@crm.com', priority: 3, status: 'ACTIVE', jobTitle: 'Account Manager', createdAt: daysAgo(45) },
+    { uid: 'demo-emp-4', name: 'Faisal Siddiqui', email: 'faisal@crm.com', priority: 4, status: 'DISABLED', jobTitle: 'Intern', createdAt: daysAgo(20) },
   ];
 
   const mk = (
@@ -563,7 +564,7 @@ export const demo = {
     return ok({ expenseId: id });
   },
 
-  createEmployee(input: { name: string; email: string; password: string; priority: number }): Result<{ uid: string }> {
+  createEmployee(input: { name: string; email: string; password: string; priority: number; jobTitle?: string; status?: 'ACTIVE' | 'DISABLED' }): Result<{ uid: string }> {
     if (!input.name.trim()) return fail("Enter the employee's name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) return fail('Enter a valid email address.');
     if (input.password.length < 8) return fail('The password must be at least 8 characters.');
@@ -573,13 +574,16 @@ export const demo = {
     const uid = nextId('emp');
     state.employees = [...state.employees, {
       uid, name: input.name.trim(), email: input.email.toLowerCase(),
-      priority: input.priority, status: 'ACTIVE',
+      priority: input.priority,
+      status: input.status === 'DISABLED' ? 'DISABLED' : 'ACTIVE',
+      jobTitle: normalizeJobTitle(input.jobTitle),
+      createdAt: now(),
     }];
     emit();
     return ok({ uid });
   },
 
-  updateEmployee(uid: string, input: { name?: string; email?: string; password?: string; priority?: number }): Result {
+  updateEmployee(uid: string, input: { name?: string; email?: string; password?: string; priority?: number; jobTitle?: string }): Result {
     if (input.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) return fail('Enter a valid email address.');
     if (input.password && input.password.length < 8) return fail('The password must be at least 8 characters.');
     
@@ -590,6 +594,7 @@ export const demo = {
           ...(input.name ? { name: input.name.trim() } : {}),
           ...(input.email ? { email: input.email.trim().toLowerCase() } : {}),
           ...(input.priority !== undefined ? { priority: input.priority } : {}),
+          ...(input.jobTitle !== undefined ? { jobTitle: normalizeJobTitle(input.jobTitle) } : {}),
         };
       }
       return e;

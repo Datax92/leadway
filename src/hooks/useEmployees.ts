@@ -3,6 +3,7 @@ import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { describeFirestoreError, type FirestoreTimestamp } from './useLeads';
 import { IS_DEMO, useDemoState } from '@/lib/demo/store';
+import { normalizeJobTitle } from '@/lib/constants/roles';
 
 export interface EmployeeData {
   uid: string;
@@ -10,6 +11,8 @@ export interface EmployeeData {
   email: string;
   priority: number;
   status: 'ACTIVE' | 'DISABLED';
+  /** Human job title. Distinct from the auth role on the same document. */
+  jobTitle: string;
   createdAt?: FirestoreTimestamp;
 }
 
@@ -38,6 +41,7 @@ export function useEmployees(enabled = true) {
             name: raw.name || raw.email || 'Unnamed',
             email: raw.email || '—',
             priority: typeof raw.priority === 'number' ? raw.priority : 99,
+            jobTitle: normalizeJobTitle(raw.jobTitle),
             status: raw.status === 'DISABLED' ? 'DISABLED' : 'ACTIVE',
             createdAt: raw.createdAt,
           } as EmployeeData;

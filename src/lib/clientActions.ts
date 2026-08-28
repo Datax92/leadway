@@ -142,7 +142,7 @@ export async function addPersonalExpense(
 
 export async function createEmployee(
   token: string,
-  input: { name: string; email: string; password: string; priority: number }
+  input: { name: string; email: string; password: string; priority: number; jobTitle?: string; status?: 'ACTIVE' | 'DISABLED' }
 ): Promise<ActionResult<{ uid: string }>> {
   if (IS_DEMO) return demo.createEmployee(input);
   return _createEmployee(token, input);
@@ -151,7 +151,7 @@ export async function createEmployee(
 export async function updateEmployee(
   token: string,
   uid: string,
-  input: { name?: string; email?: string; password?: string; priority?: number }
+  input: { name?: string; email?: string; password?: string; priority?: number; jobTitle?: string }
 ): Promise<ActionResult> {
   if (IS_DEMO) return demo.updateEmployee(uid, input);
   return _updateEmployee(token, uid, input);

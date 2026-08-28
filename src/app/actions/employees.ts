@@ -3,6 +3,7 @@
 import { adminDb, adminAuth } from "@/lib/firebase/server";
 import { requireAdmin } from "@/lib/firebase/serverAuth";
 import { MIN_PRIORITY, MAX_PRIORITY } from "@/lib/constants/distribution";
+import { normalizeJobTitle } from "@/lib/constants/roles";
 import { runAction, UserFacingError, type ActionResult } from "@/lib/actionResult";
 import { FieldValue } from "firebase-admin/firestore";
 
@@ -11,6 +12,10 @@ export interface CreateEmployeeInput {
   email: string;
   password: string;
   priority: number;
+  /** Human job title shown in the directory. Not an access role. */
+  jobTitle?: string;
+  /** Employees can be created paused so they sit out the rotation until ready. */
+  status?: "ACTIVE" | "DISABLED";
 }
 
 /**
@@ -39,6 +44,8 @@ export async function createEmployee(
     const email = (input.email ?? "").trim().toLowerCase();
     const password = input.password ?? "";
     const priority = normalizePriority(input.priority);
+    const jobTitle = normalizeJobTitle(input.jobTitle);
+    const status = input.status === "DISABLED" ? "DISABLED" : "ACTIVE";
 
     if (!name) {
       throw new UserFacingError("Enter the employee's name.");
@@ -71,8 +78,9 @@ export async function createEmployee(
         name,
         email,
         role: "employee",
+        jobTitle,
         priority,
-        status: "ACTIVE",
+        status,
         createdAt: FieldValue.serverTimestamp(),
         createdByUid: admin.uid,
       });
@@ -129,7 +137,7 @@ export async function setEmployeeName(
 export async function updateEmployee(
   token: string,
   uid: string,
-  input: { name?: string; email?: string; password?: string; priority?: number }
+  input: { name?: string; email?: string; password?: string; priority?: number; jobTitle?: string }
 ): Promise<ActionResult> {
   return runAction("updateEmployee", async () => {
     await requireAdmin(token);
@@ -138,6 +146,7 @@ export async function updateEmployee(
     const email = input.email?.trim().toLowerCase();
     const password = input.password;
     const priority = input.priority !== undefined ? normalizePriority(input.priority) : undefined;
+    const jobTitle = input.jobTitle !== undefined ? normalizeJobTitle(input.jobTitle) : undefined;
 
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new UserFacingError("Enter a valid email address.");
@@ -170,6 +179,7 @@ export async function updateEmployee(
     if (name !== undefined) dbUpdates.name = name;
     if (email !== undefined) dbUpdates.email = email;
     if (priority !== undefined) dbUpdates.priority = priority;
+    if (jobTitle !== undefined) dbUpdates.jobTitle = jobTitle;
 
     if (Object.keys(dbUpdates).length > 0) {
       const userRef = adminDb.collection("users").doc(uid);
