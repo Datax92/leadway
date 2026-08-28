@@ -1,14 +1,19 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/server';
 import { FieldValue, Transaction, QueryDocumentSnapshot } from 'firebase-admin/firestore';
-import { getNextAssigneeAndState, type Employee, type CycleState } from '@/lib/distribution';
+import {
+  getNextAssigneeAndState,
+  resolveCascadeAssignee,
+  type Employee,
+  type CycleState,
+} from '@/lib/distribution';
+import { ACCEPT_WINDOW_MS, ACCEPT_WINDOW_MINUTES } from '@/lib/constants/distribution';
 import { ACTIVE_STATUSES } from '@/lib/leadStatus';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const ACCEPT_WINDOW_MS = 10 * 60_000; // BR-7
 const DEFAULT_NO_FOLLOWUP_HOURS = 24; // FR-18 default, overridable via config
 const BATCH_LIMIT = 200;
 
@@ -97,7 +102,7 @@ async function processExpiredNewLeads(): Promise<number> {
   return count;
 }
 
-/** BR-8/BR-9: the employee's 10 minutes elapsed without acceptance. */
+/** BR-8/BR-9: the employee's accept window elapsed without acceptance. */
 async function processExpiredAssignments(): Promise<number> {
   const expired = await adminDb
     .collection('leads')
@@ -175,7 +180,7 @@ async function autoAssignLead(leadId: string): Promise<boolean> {
       leadId,
       targetRole: 'employee',
       targetUid: assignee,
-      message: `You have been assigned a new lead: ${lead.name ?? leadId}. You have 10 minutes to accept.`,
+      message: `You have been assigned a new lead: ${lead.name ?? leadId}. You have ${ACCEPT_WINDOW_MINUTES} minutes to accept.`,
     });
 
     t.set(configRef, { cycleState: newState, updatedAt: now }, { merge: true });
@@ -202,8 +207,10 @@ async function reassignExpiredLead(leadId: string): Promise<boolean> {
         ? [previousAssignee]
         : [];
 
-    const { employees, cycleState, configRef } = await readDistributionState(t);
-    const { uid: nextAssignee, newState } = getNextAssigneeAndState(employees, cycleState, attempted, true);
+    const { employees } = await readDistributionState(t);
+    // The cascade runs on priority alone and never touches the rotation
+    // counters: a missed lead must not consume the turn of whoever cleans it up.
+    const { uid: nextAssignee, forced } = resolveCascadeAssignee(employees, attempted);
 
     const now = FieldValue.serverTimestamp();
 
@@ -231,7 +238,7 @@ async function reassignExpiredLead(leadId: string): Promise<boolean> {
     createNotification(t, {
       type: 'RED_FLAG',
       leadId,
-      message: `"${lead.name ?? leadId}" assigned to ${employeeName} was not accepted within 10 minutes.`,
+      message: `"${lead.name ?? leadId}" assigned to ${employeeName} was not accepted within ${ACCEPT_WINDOW_MINUTES} minutes.`,
       extra: {
         employeeName,
         employeeUid: previousAssignee,
@@ -242,8 +249,9 @@ async function reassignExpiredLead(leadId: string): Promise<boolean> {
       },
     });
 
+    // Only reachable when the roster has no active employee at all — the
+    // cascade's floor covers every other case.
     if (!nextAssignee) {
-      // Everyone has had a turn. Park it with the admin instead of cycling.
       t.update(leadRef, {
         status: 'UNASSIGNED_NO_CAPACITY',
         assignedUserId: null,
@@ -254,8 +262,40 @@ async function reassignExpiredLead(leadId: string): Promise<boolean> {
       createNotification(t, {
         type: 'UNASSIGNED_LEAD',
         leadId,
-        message: `"${lead.name ?? leadId}" has been declined by every available employee and needs manual assignment.`,
+        message: `"${lead.name ?? leadId}" could not be reassigned — there is no active employee. Assign it manually.`,
       });
+      return true;
+    }
+
+    // End of the lane. Nobody is left below this employee, so the lead is
+    // theirs outright — accepted on assignment, no window, nothing to decline.
+    if (forced) {
+      t.update(leadRef, {
+        assignedUserId: nextAssignee,
+        assignedAt: now,
+        acceptedAt: now,
+        lastActivityAt: now,
+        distributionMethod: 'AUTO_REASSIGN',
+        status: 'ACCEPTED',
+        acceptDeadlineAt: FieldValue.delete(),
+        attemptedAssignees: FieldValue.arrayUnion(nextAssignee),
+      });
+
+      t.create(leadRef.collection('events').doc(), {
+        type: 'FORCE_ACCEPTED',
+        actorUid: 'system:cron',
+        at: now,
+        meta: { from: previousAssignee, to: nextAssignee, reason: 'End of priority lane' },
+      });
+
+      createNotification(t, {
+        type: 'NEW_LEAD_ASSIGNED',
+        leadId,
+        targetRole: 'employee',
+        targetUid: nextAssignee,
+        message: `"${lead.name ?? leadId}" was assigned to you and accepted automatically — it reached the end of the priority lane.`,
+      });
+
       return true;
     }
 
@@ -266,7 +306,6 @@ async function reassignExpiredLead(leadId: string): Promise<boolean> {
       distributionMethod: 'AUTO_REASSIGN',
       status: 'ASSIGNED',
       acceptDeadlineAt: new Date(Date.now() + ACCEPT_WINDOW_MS),
-      autoRotationCycleSnapshot: newState,
       attemptedAssignees: FieldValue.arrayUnion(nextAssignee),
     });
 
@@ -282,10 +321,9 @@ async function reassignExpiredLead(leadId: string): Promise<boolean> {
       leadId,
       targetRole: 'employee',
       targetUid: nextAssignee,
-      message: `You have been reassigned a lead: ${lead.name ?? leadId}. You have 10 minutes to accept.`,
+      message: `You have been reassigned a lead: ${lead.name ?? leadId}. You have ${ACCEPT_WINDOW_MINUTES} minutes to accept.`,
     });
 
-    t.set(configRef, { cycleState: newState, updatedAt: now }, { merge: true });
     return true;
   });
 }

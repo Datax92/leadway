@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getNextAssigneeAndState, LEADS_PER_TURN, type Employee, type CycleState } from './distribution.ts';
+import {
+  getNextAssigneeAndState,
+  resolveCascadeAssignee,
+  LEADS_PER_TURN,
+  type Employee,
+  type CycleState,
+} from './distribution.ts';
 
 const roster = (): Employee[] => [
   { uid: 'emp1', priority: 1, status: 'ACTIVE' },
@@ -144,4 +150,83 @@ test('distribution across a long run stays even', () => {
     return acc;
   }, {});
   assert.deepEqual(counts, { emp1: 32, emp2: 32, emp3: 32 });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Priority lane cascade (resolveCascadeAssignee)                             */
+/* -------------------------------------------------------------------------- */
+
+const lane = (): Employee[] => [
+  { uid: 'emp1', priority: 1, status: 'ACTIVE' },
+  { uid: 'emp2', priority: 2, status: 'ACTIVE' },
+  { uid: 'emp3', priority: 3, status: 'ACTIVE' },
+];
+
+test('cascade offers the lead to the highest priority employee first', () => {
+  const { uid, forced } = resolveCascadeAssignee(lane(), []);
+  assert.equal(uid, 'emp1');
+  assert.equal(forced, false);
+});
+
+test('cascade steps down one priority per miss', () => {
+  assert.deepEqual(resolveCascadeAssignee(lane(), ['emp1']), { uid: 'emp2', forced: false });
+});
+
+test('the last employee in the lane is forced to accept', () => {
+  // emp1 and emp2 have both let it lapse; emp3 is the floor.
+  assert.deepEqual(resolveCascadeAssignee(lane(), ['emp1', 'emp2']), { uid: 'emp3', forced: true });
+});
+
+test('when everyone has had a turn the lowest priority employee takes it', () => {
+  assert.deepEqual(
+    resolveCascadeAssignee(lane(), ['emp1', 'emp2', 'emp3']),
+    { uid: 'emp3', forced: true }
+  );
+});
+
+test('a sole active employee is the floor and is forced on expiry', () => {
+  const solo: Employee[] = [{ uid: 'emp1', priority: 1, status: 'ACTIVE' }];
+  assert.deepEqual(resolveCascadeAssignee(solo, []), { uid: 'emp1', forced: true });
+  assert.deepEqual(resolveCascadeAssignee(solo, ['emp1']), { uid: 'emp1', forced: true });
+});
+
+test('disabled employees are never offered a cascaded lead', () => {
+  const withDisabled: Employee[] = [
+    { uid: 'emp1', priority: 1, status: 'ACTIVE' },
+    { uid: 'emp2', priority: 2, status: 'DISABLED' },
+    { uid: 'emp3', priority: 3, status: 'ACTIVE' },
+  ];
+  assert.deepEqual(resolveCascadeAssignee(withDisabled, ['emp1']), { uid: 'emp3', forced: true });
+});
+
+test('an empty roster yields no assignee rather than a forced ghost', () => {
+  assert.deepEqual(resolveCascadeAssignee([], []), { uid: null, forced: false });
+  assert.deepEqual(
+    resolveCascadeAssignee([{ uid: 'emp1', priority: 1, status: 'DISABLED' }], []),
+    { uid: null, forced: false }
+  );
+});
+
+test('the cascade walks the whole lane and always terminates on a forced holder', () => {
+  const employees = lane();
+  const attempted: string[] = [];
+  const visited: string[] = [];
+
+  // Simulate repeated expiries. Without the floor this loops forever.
+  for (let i = 0; i < 10; i++) {
+    const { uid, forced } = resolveCascadeAssignee(employees, attempted);
+    assert.ok(uid, 'lane must always yield a holder while the roster is active');
+    visited.push(uid!);
+    if (forced) break;
+    attempted.push(uid!);
+  }
+
+  assert.deepEqual(visited, ['emp1', 'emp2', 'emp3']);
+});
+
+test('cascade ignores rotation counters entirely', () => {
+  // emp1 has taken a full turn; a missed lead must still cascade by priority
+  // rather than skipping them because of volume already handled.
+  const { uid } = resolveCascadeAssignee(lane(), []);
+  assert.equal(uid, 'emp1');
 });

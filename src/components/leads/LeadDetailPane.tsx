@@ -21,6 +21,7 @@ import { addFollowUp, setLeadStatus, closeDeal, acceptLead, PAYMENT_METHODS } fr
 import { USER_SETTABLE_STATUSES, LEAD_STATUS_LABELS, isTerminal, type LeadStatus } from "@/lib/leadStatus";
 import { whatsAppUrl, telUrl, formatPhone } from "@/lib/phone";
 import { formatMoney } from "@/lib/money";
+import { ACCEPT_WINDOW_MINUTES } from "@/lib/constants/distribution";
 import { formatBusinessDate, formatBusinessDateTime } from "@/lib/dates";
 import { initialsOf } from "@/lib/leadDisplay";
 import {
@@ -58,6 +59,7 @@ const EVENT_LABELS: Record<string, string> = {
   MANUALLY_REASSIGNED: "Reassigned by Admin",
   AUTO_REASSIGNED: "Reassigned automatically",
   LEAD_ACCEPTED: "Accepted by Employee",
+  FORCE_ACCEPTED: "Force-accepted — end of priority lane",
   EXPIRED: "Acceptance window expired",
   AUTO_ASSIGN_FAILED: "No active employee available",
   STATUS_CHANGED: "Status changed",
@@ -478,8 +480,8 @@ function AcceptBanner({
         </h3>
         <p className="mt-0.5 text-[11.5px] text-[#5b6d6b]">
           {userRole === "admin"
-            ? "Assigned employee has 10 minutes to accept. You can force-accept for them here."
-            : "Please accept this lead within 10 minutes to prevent auto-reassignment."}
+            ? `Assigned employee has ${ACCEPT_WINDOW_MINUTES} minutes to accept. You can force-accept for them here.`
+            : `Please accept this lead within ${ACCEPT_WINDOW_MINUTES} minutes to prevent auto-reassignment.`}
         </p>
       </div>
       <button
@@ -487,7 +489,7 @@ function AcceptBanner({
         disabled={busy}
         className="rounded-full bg-[#3f8f8a] px-4 py-2 text-[13px] text-white transition-colors hover:bg-[#2f7d78] disabled:opacity-50"
       >
-        {busy ? "Accepting…" : "Accept Lead"}
+        {busy ? "Accepting…" : userRole === "admin" ? "Force Accept" : "Accept Lead"}
       </button>
     </div>
   );

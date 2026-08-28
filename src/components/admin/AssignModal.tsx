@@ -40,7 +40,7 @@ export function AssignModal({
           ? assignLead(token, lead.id, selected)
           : reassignLeadManual(token, lead.id, selected);
       },
-      `${lead.name} assigned to ${chosen?.name ?? "employee"}. They have 10 minutes to accept.`
+      `${lead.name} assigned to ${chosen?.name ?? "employee"} and accepted on their behalf.`
     );
     if (ok) onClose();
     setBusy(false);

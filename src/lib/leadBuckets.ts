@@ -24,7 +24,7 @@ export type WorkspaceRole = 'admin' | 'employee';
  * Admins triage intake, so they get NEW. An employee only ever sees leads
  * already assigned to them — an unassigned lead is never in their list — so
  * that slot becomes PENDING: assigned to you, not yet accepted, and on the
- * 10-minute clock.
+ * acceptance clock.
  */
 export const ADMIN_FILTER_ORDER: LeadFilterKey[] = ['ALL', 'TODAY', 'NEW', 'ACTIVE', 'CLOSED'];
 export const EMPLOYEE_FILTER_ORDER: LeadFilterKey[] = ['ALL', 'TODAY', 'PENDING', 'ACTIVE', 'CLOSED'];
@@ -73,7 +73,7 @@ export function isActiveLead(status: string): boolean {
   return !isIntakeLead(status) && !isClosedLead(status);
 }
 
-/** Assigned to someone but not yet accepted — the 10-minute window (BR-6). */
+/** Assigned to someone but not yet accepted — the accept window (BR-6). */
 export function isPendingLead(status: string): boolean {
   return status === 'ASSIGNED';
 }

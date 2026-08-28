@@ -8,6 +8,8 @@ import type { ReceivableRecord } from '@/hooks/useReceivables';
 import type { AccountRecord } from '@/hooks/useAccounts';
 import type { CampaignRecord } from '@/hooks/useCampaigns';
 import type { LeadStatus } from '@/lib/leadStatus';
+import { ADMIN_ASSIGN_WINDOW_MS } from '@/lib/constants/distribution';
+import { startOfKarachiDay } from '@/lib/dates';
 
 /**
  * Demo mode — a fully interactive walkthrough with no backend at all.
@@ -255,7 +257,7 @@ function seed(): DemoState {
   ];
 
   const notifications: AppNotification[] = [
-    { id: 'n1', type: 'RED_FLAG', leadId: 'lead_1007', payload: { message: 'Kamran Butt was not accepted within 10 minutes.' }, createdAt: hoursAgo(2), readAt: null },
+    { id: 'n1', type: 'RED_FLAG', leadId: 'lead_1007', payload: { message: 'Kamran Butt was not accepted within 5 minutes.' }, createdAt: hoursAgo(2), readAt: null },
     { id: 'n2', type: 'NO_FOLLOWUP', leadId: 'lead_1007', payload: { message: 'No follow-up logged on Kamran Butt for over 24 hours.' }, createdAt: hoursAgo(1), readAt: null },
   ];
 
@@ -419,10 +421,11 @@ export const demo = {
     if (lead.status !== 'NEW' && lead.status !== 'UNASSIGNED_NO_CAPACITY') {
       return fail('This lead has already been assigned. Use Reassign instead.');
     }
+    // Admin assignment is a force accept — no window, nothing to decline.
     patchLead(leadId, {
-      assignedUserId: userId, assignedAt: now(), lastActivityAt: now(),
-      status: 'ASSIGNED', distributionMethod: 'MANUAL',
-      acceptDeadlineAt: minutesFromNow(10), adminAssignDeadlineAt: undefined,
+      assignedUserId: userId, assignedAt: now(), acceptedAt: now(), lastActivityAt: now(),
+      status: 'ACCEPTED', distributionMethod: 'MANUAL',
+      acceptDeadlineAt: undefined, adminAssignDeadlineAt: undefined,
       attemptedAssignees: [...(lead.attemptedAssignees ?? []), userId],
     });
     addEvent(leadId, 'MANUALLY_ASSIGNED', actorUid, { assignedTo: userId });
@@ -436,8 +439,8 @@ export const demo = {
     if (lead.assignedUserId === userId) return fail('This lead is already assigned to that employee.');
     patchLead(leadId, {
       assignedUserId: userId, assignedAt: now(), lastActivityAt: now(),
-      status: 'ASSIGNED', distributionMethod: 'MANUAL',
-      acceptedAt: undefined, acceptDeadlineAt: minutesFromNow(10),
+      status: 'ACCEPTED', distributionMethod: 'MANUAL',
+      acceptedAt: now(), acceptDeadlineAt: undefined,
       attemptedAssignees: [userId],
     });
     addEvent(leadId, 'MANUALLY_REASSIGNED', actorUid, { previousAssignee: lead.assignedUserId, newAssignee: userId });
@@ -448,7 +451,10 @@ export const demo = {
   acceptLead(leadId: string, actorUid: string): Result {
     const lead = state.leads.find((l) => l.id === leadId);
     if (!lead) return fail('That lead no longer exists.');
-    if (lead.assignedUserId !== actorUid) return fail('This lead is not assigned to you.');
+    const session = getDemoSession();
+    if (session?.role !== 'admin' && lead.assignedUserId !== actorUid) {
+      return fail('This lead is not assigned to you.');
+    }
     if (lead.status !== 'ASSIGNED') return fail('This lead is not waiting to be accepted.');
     patchLead(leadId, { status: 'ACCEPTED', acceptedAt: now(), lastActivityAt: now(), acceptDeadlineAt: undefined });
     addEvent(leadId, 'LEAD_ACCEPTED', actorUid);
@@ -736,7 +742,12 @@ export const demo = {
     const creationTime = input.createdAt ? ts(new Date(input.createdAt)) : now();
 
     const isTerminalStatus = input.status === "CLOSED_WON" || input.status === "CLOSED_LOST" || input.status === "NOT_INTERESTED";
-    const effectiveStatus: LeadStatus = input.assignedUserId && !isTerminalStatus ? "ASSIGNED" : input.status;
+    // Naming an assignee at creation is an admin decision: accepted outright.
+    const effectiveStatus: LeadStatus = input.assignedUserId && !isTerminalStatus ? "ACCEPTED" : input.status;
+    // A backdated lead is a historical backfill and must not enter the lane.
+    const isBackdated =
+      Boolean(input.createdAt) &&
+      new Date(input.createdAt!).getTime() < startOfKarachiDay(new Date()).getTime();
 
     const campaignId = input.campaignId?.trim() || null;
     const campaignName = input.campaignName?.trim() || null;
@@ -759,9 +770,11 @@ export const demo = {
         ...(input.assignedUserId ? {
           assignedAt: creationTime,
           distributionMethod: 'MANUAL',
-          ...(effectiveStatus === 'ASSIGNED' ? { acceptDeadlineAt: ts(new Date(Date.now() + 10 * 60_000)) } : { acceptedAt: creationTime })
+          acceptedAt: creationTime,
         } : {}),
-        ...(effectiveStatus === "NEW" && !input.assignedUserId ? { adminAssignDeadlineAt: ts(new Date(Date.now() + 5 * 60_000)) } : {}),
+        ...(effectiveStatus === "NEW" && !input.assignedUserId && !isBackdated
+          ? { adminAssignDeadlineAt: ts(new Date(Date.now() + ADMIN_ASSIGN_WINDOW_MS)) }
+          : {}),
         ...(effectiveStatus === "CLOSED_WON" ? { closedAt: creationTime, closedDealId: id } : {})
       },
       ...state.leads,
@@ -772,13 +785,13 @@ export const demo = {
       addEvent(id, 'MANUALLY_ASSIGNED', actorUid, { assignedTo: input.assignedUserId });
     }
 
-    if (input.assignedUserId && effectiveStatus === 'ASSIGNED') {
+    if (input.assignedUserId && effectiveStatus === 'ACCEPTED') {
       state.notifications = [
         {
           id: nextId('n'),
           type: 'NEW_LEAD_ASSIGNED',
           leadId: id,
-          payload: { message: `You have been assigned a new lead: ${input.name.trim()}. You have 10 minutes to accept.` },
+          payload: { message: `${input.name.trim()} has been assigned to you by an admin.` },
           createdAt: now(),
           readAt: null,
         },

@@ -7,8 +7,11 @@ import { isTerminal, isUserSettable, type LeadStatus } from "@/lib/leadStatus";
 import { parseMoney } from "@/lib/money";
 import { toE164Digits } from "@/lib/phone";
 import { FieldValue, Transaction } from "firebase-admin/firestore";
-
-const ACCEPT_WINDOW_MS = 10 * 60_000; // BR-7
+import {
+  ADMIN_ASSIGN_WINDOW_MS,
+  ACCEPT_WINDOW_MINUTES,
+} from "@/lib/constants/distribution";
+import { startOfKarachiDay } from "@/lib/dates";
 
 /**
  * Manual assignment inside the 5-minute window (FR-8, BR-4).
@@ -44,15 +47,18 @@ export async function assignLead(
 
       const employee = await readAssignableEmployee(t, userId);
 
-      const deadline = new Date(Date.now() + ACCEPT_WINDOW_MS);
+      // An admin handing out a lead is a decision, not an offer: the lead is
+      // accepted on the spot with no window to miss. Only the automatic lane
+      // gives an employee a chance to decline.
       t.update(leadRef, {
         assignedUserId: userId,
         assignedAt: FieldValue.serverTimestamp(),
+        acceptedAt: FieldValue.serverTimestamp(),
         // Baseline for the no-follow-up scan (FR-18) — the clock starts now.
         lastActivityAt: FieldValue.serverTimestamp(),
         distributionMethod: "MANUAL",
-        status: "ASSIGNED",
-        acceptDeadlineAt: deadline,
+        status: "ACCEPTED",
+        acceptDeadlineAt: FieldValue.delete(),
         adminAssignDeadlineAt: FieldValue.delete(),
         attemptedAssignees: FieldValue.arrayUnion(userId),
       });
@@ -69,7 +75,7 @@ export async function assignLead(
         leadId: leadId,
         targetRole: 'employee',
         targetUid: userId,
-        payload: { message: `You have been assigned a new lead: ${lead.name ?? leadId}. You have 10 minutes to accept.` },
+        payload: { message: `${lead.name ?? leadId} has been assigned to you by an admin.` },
         createdAt: FieldValue.serverTimestamp(),
         readAt: null,
       });
@@ -109,14 +115,15 @@ export async function reassignLeadManual(
 
       const employee = await readAssignableEmployee(t, newUserId);
 
+      // Admin override is a force accept, same as first assignment.
       t.update(leadRef, {
         assignedUserId: newUserId,
         assignedAt: FieldValue.serverTimestamp(),
         lastActivityAt: FieldValue.serverTimestamp(),
-        acceptedAt: FieldValue.delete(),
+        acceptedAt: FieldValue.serverTimestamp(),
         distributionMethod: "MANUAL",
-        status: "ASSIGNED",
-        acceptDeadlineAt: new Date(Date.now() + ACCEPT_WINDOW_MS),
+        status: "ACCEPTED",
+        acceptDeadlineAt: FieldValue.delete(),
         adminAssignDeadlineAt: FieldValue.delete(),
         attemptedAssignees: [newUserId],
       });
@@ -137,7 +144,7 @@ export async function reassignLeadManual(
         leadId: leadId,
         targetRole: 'employee',
         targetUid: newUserId,
-        payload: { message: `You have been reassigned a lead: ${lead.name ?? leadId}. You have 10 minutes to accept.` },
+        payload: { message: `${lead.name ?? leadId} has been reassigned to you by an admin.` },
         createdAt: FieldValue.serverTimestamp(),
         readAt: null,
       });
@@ -146,7 +153,7 @@ export async function reassignLeadManual(
 }
 
 /**
- * Employee accepts a lead inside their 10-minute window (FR-10, BR-7).
+ * Employee accepts a lead inside their accept window (FR-10, BR-7).
  *
  * Enforces three things the previous implementation left open: that the caller
  * is the assigned employee, that the lead is actually awaiting acceptance, and
@@ -179,7 +186,7 @@ export async function acceptLead(token: string, leadId: string): Promise<ActionR
       const deadline = lead.acceptDeadlineAt?.toDate?.() ?? lead.acceptDeadlineAt;
       if (deadline instanceof Date && deadline.getTime() < Date.now()) {
         throw new UserFacingError(
-          "Your 10-minute window for this lead has passed. It is being passed to the next employee."
+          `Your ${ACCEPT_WINDOW_MINUTES}-minute window for this lead has passed. It is being passed to the next employee.`
         );
       }
 
@@ -312,7 +319,9 @@ export async function createLead(
     const name = input.name.trim();
     if (!name) throw new UserFacingError("Enter the lead's name.");
     const isTerminalStatus = input.status === "CLOSED_WON" || input.status === "CLOSED_LOST" || input.status === "NOT_INTERESTED";
-    const effectiveStatus: LeadStatus = input.assignedUserId && !isTerminalStatus ? "ASSIGNED" : input.status;
+    // Naming an assignee at creation is an admin decision, so the lead is
+    // accepted immediately rather than offered with a window (BR-4 override).
+    const effectiveStatus: LeadStatus = input.assignedUserId && !isTerminalStatus ? "ACCEPTED" : input.status;
     let employeeEmail: string | null = null;
 
     // Validate assignee if provided
@@ -329,6 +338,20 @@ export async function createLead(
 
     // Parse creation date
     const creationTime = input.createdAt ? new Date(input.createdAt) : new Date();
+
+    /*
+     * Manual entry covers two very different things, and only one of them
+     * belongs in the automatic priority lane.
+     *
+     * A lead typed in today is a live lead the admin happens to be entering by
+     * hand, so it joins the lane like a Meta lead: it sits in the admin queue
+     * for the assign window, then auto-distributes. A lead stamped with an
+     * earlier date is a historical backfill — auto-assigning a months-old
+     * record would put a 5-minute clock on someone for a lead that is already
+     * cold. Those stay parked until an admin places them deliberately.
+     */
+    const isBackdated =
+      Boolean(input.createdAt) && creationTime < startOfKarachiDay(new Date());
 
     const campaignId = input.campaignId?.trim() || null;
     const campaignName = input.campaignName?.trim() || null;
@@ -357,9 +380,11 @@ export async function createLead(
         ...(input.assignedUserId ? {
           assignedAt: creationTime,
           distributionMethod: "MANUAL",
-          ...(effectiveStatus === "ASSIGNED" ? { acceptDeadlineAt: new Date(Date.now() + ACCEPT_WINDOW_MS) } : { acceptedAt: creationTime }),
+          acceptedAt: creationTime,
         } : {}),
-        ...(effectiveStatus === "NEW" && !input.assignedUserId ? { adminAssignDeadlineAt: new Date(Date.now() + 5 * 60000) } : {}),
+        ...(effectiveStatus === "NEW" && !input.assignedUserId && !isBackdated
+          ? { adminAssignDeadlineAt: new Date(Date.now() + ADMIN_ASSIGN_WINDOW_MS) }
+          : {}),
         ...(effectiveStatus === "CLOSED_WON" ? { closedAt: creationTime, closedDealId: leadId } : {})
       });
 
@@ -384,13 +409,13 @@ export async function createLead(
         });
       }
 
-      if (input.assignedUserId && effectiveStatus === "ASSIGNED") {
+      if (input.assignedUserId && effectiveStatus === "ACCEPTED") {
         t.create(adminDb.collection('notifications').doc(), {
           type: 'NEW_LEAD_ASSIGNED',
           leadId: leadId,
           targetRole: 'employee',
           targetUid: input.assignedUserId,
-          payload: { message: `You have been assigned a new lead: ${name}. You have 10 minutes to accept.` },
+          payload: { message: `${name} has been assigned to you by an admin.` },
           createdAt: FieldValue.serverTimestamp(),
           readAt: null,
         });

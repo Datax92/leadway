@@ -2,6 +2,7 @@
 
 import { adminDb, adminAuth } from "@/lib/firebase/server";
 import { requireAdmin } from "@/lib/firebase/serverAuth";
+import { MIN_PRIORITY, MAX_PRIORITY } from "@/lib/constants/distribution";
 import { runAction, UserFacingError, type ActionResult } from "@/lib/actionResult";
 import { FieldValue } from "firebase-admin/firestore";
 
@@ -247,7 +248,7 @@ export async function enableEmployee(token: string, uid: string): Promise<Action
 
 function normalizePriority(value: unknown): number {
   const priority = Math.floor(Number(value));
-  if (!Number.isFinite(priority) || priority < 1 || priority > 20) {
+  if (!Number.isFinite(priority) || priority < MIN_PRIORITY || priority > MAX_PRIORITY) {
     throw new UserFacingError("Priority must be a number between 1 and 20.");
   }
   return priority;

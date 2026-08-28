@@ -352,3 +352,42 @@ only, and fully disabled under `prefers-reduced-motion`.
   `eslint src` unchanged at 11 pre-existing errors (0 new). Verified in a real browser at
   1440 / 768 / 390 — no horizontal overflow; create-lead, follow-up, and stage-change round-trips
   all confirmed against the demo store.
+
+### 2026-08-27 — Priority lanes: 5-min cascade + forced accept
+
+**Signed off with the owner**, replacing the BR-7 10-minute window and the 1..20 scale.
+
+- `src/lib/constants/distribution.ts` — one definition of both windows (5 min admin assign,
+  5 min accept), the 1–10 priority scale, and the minute figures used in user-facing copy, so
+  the words can never drift from the clock. Five files used to redeclare these.
+- `resolveCascadeAssignee()` in `src/lib/distribution.ts` — the lane. On a lapsed accept window
+  the lead steps strictly down the priority order, skipping anyone who already let it expire.
+  **The lane has a floor:** when one candidate remains they are `forced` — assigned with no
+  window and no way to decline. If everyone has had a turn, the lowest-priority active employee
+  is the backstop on the same terms. A lead can no longer fall out into
+  `UNASSIGNED_NO_CAPACITY` while an active roster exists. 9 new unit tests.
+- **Rotation is unchanged for incoming volume.** Priority sets who starts each cycle and the
+  cascade order; the 8-lead turn still spreads leads so P1 does not absorb everything. The
+  cascade deliberately does not read or advance rotation counters — cleaning up a colleague's
+  miss must not consume your turn.
+- **Admin actions are force accepts.** `assignLead`, `reassignLeadManual` and `createLead` with
+  an assignee now write `ACCEPTED` + `acceptedAt` and delete `acceptDeadlineAt`. An admin
+  handing out a lead is a decision, not an offer. Only the automatic lane gives a window.
+  Admin's button in the detail pane reads "Force Accept".
+- **Manual entry splits by date.** A lead typed in today joins the lane like a Meta lead (admin
+  window, then auto-distribution); one stamped before the start of the Karachi business day is a
+  historical backfill and stays parked, because putting a 5-minute clock on a months-old record
+  helps nobody. `isBackdated` in `leads.ts` and the demo store.
+- The 5-minute admin assign window is retained (BR-4 unchanged).
+- `FORCE_ACCEPTED` audit event added, labelled in both detail views.
+
+**Found, pre-existing, not fixed** (outside this change, flagged to the owner): in demo mode
+`AuthContext` hardcodes `loading: false` while the session restores through
+`useSyncExternalStore` after hydration, so `useProtectedRoute` sees `user: null` on a hard page
+load and bounces to `/home`. Soft navigation works. Real Firebase mode starts `loading: true`
+and is unaffected.
+
+- **Validation**: `typecheck` 0 errors, `test` 40/40 (31 → 40), `build` 32 routes, `eslint src`
+  unchanged at 11 pre-existing errors. Verified in Chromium: admin assign takes a NEW lead to
+  ACCEPTED with no accept banner; an auto-assigned lead shows "5 minutes to accept" with a Force
+  Accept button; priority dropdown renders 1–10.

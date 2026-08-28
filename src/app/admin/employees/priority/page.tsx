@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useState, useMemo } from "react";
+import { MAX_PRIORITY } from "@/lib/constants/distribution";
 import { useAuth } from "@/context/AuthContext";
 import { useProtectedRoute } from "@/hooks/useProtectedRoute";
 import { useEmployees } from "@/hooks/useEmployees";
@@ -145,7 +146,7 @@ export default function PrioritySettingsPage() {
                     onChange={(e) => changePriority(emp.uid, parseInt(e.target.value, 10))}
                     disabled={busy || emp.status === "DISABLED"}
                   >
-                    {Array.from({ length: 20 }, (_, i) => i + 1).map((num) => (
+                    {Array.from({ length: MAX_PRIORITY }, (_, i) => i + 1).map((num) => (
                       <option key={num} value={num}>Priority {num}</option>
                     ))}
                   </select>

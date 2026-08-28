@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import { Clock, User, ArrowRight, AlertTriangle, Phone } from "lucide-react";
 import type { Lead } from "@/hooks/useLeads";
+import { ACCEPT_WINDOW_MS } from "@/lib/constants/distribution";
 import { LEAD_STATUS_LABELS, type LeadStatus } from "@/lib/leadStatus";
 import { formatPhone } from "@/lib/phone";
 import { formatBusinessDate } from "@/lib/dates";
 
 /** PRD BR-4 / BR-7 — used only to decide gold vs alert-red pill styling (>50% remaining). */
 const ADMIN_ASSIGN_WINDOW_MS = 5 * 60_000;
-const ACCEPT_WINDOW_MS = 10 * 60_000;
+
 
 interface LeadCardProps {
   lead: Lead;

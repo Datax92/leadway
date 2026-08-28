@@ -1,3 +1,12 @@
+/**
+ * Leads one employee receives before the lane moves to the next priority.
+ *
+ * Defined here rather than imported: this module is deliberately dependency
+ * free so the node test runner can load it directly, without a bundler to
+ * resolve extensionless paths.
+ */
+export const LEADS_PER_TURN = 8;
+
 export interface Employee {
   uid: string;
   priority: number;
@@ -7,8 +16,6 @@ export interface Employee {
 export interface CycleState {
   [uid: string]: number; // leads assigned to this employee in the current cycle
 }
-
-export const LEADS_PER_TURN = 8;
 
 export interface AssigneeResolution {
   uid: string | null;
@@ -88,4 +95,66 @@ export function getNextAssigneeAndState(
   newState[selected.uid] = 1;
 
   return { uid: selected.uid, newState, cycleReset: true };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Priority lane cascade                                                      */
+/* -------------------------------------------------------------------------- */
+
+export interface CascadeResolution {
+  uid: string | null;
+  /**
+   * True when this employee is the end of the lane: nobody is left below them
+   * to pass the lead to, so they take it without an accept window.
+   */
+  forced: boolean;
+}
+
+/**
+ * Who receives a lead whose accept window just lapsed.
+ *
+ * The lane runs strictly by priority — 1 first, then 2, and so on — skipping
+ * anyone who has already been offered this lead and let it expire. That
+ * exclusion is what stops two employees handing a lead back and forth forever.
+ *
+ * The lane has a floor. When only one candidate is left, they are `forced`:
+ * assigned with no accept window and no chance to decline, because there is
+ * nobody below them to cascade to. If every active employee has already had a
+ * turn, the lowest-priority active employee is the backstop and takes it on the
+ * same terms — that is the "last employee is forced to accept" rule, and it is
+ * why a lead can no longer fall out of the lane into UNASSIGNED_NO_CAPACITY
+ * while an active roster exists.
+ *
+ * Rotation counters are deliberately not consulted or advanced here. A turn is
+ * about sharing *incoming volume*; a cascade is about catching a miss, and
+ * making a missed lead consume someone's turn would penalise the employee who
+ * cleaned up after a colleague.
+ *
+ * Pure and total — no I/O, no clock, no randomness. See distribution.test.ts.
+ */
+export function resolveCascadeAssignee(
+  employees: Employee[],
+  attemptedUids: string[] = []
+): CascadeResolution {
+  const attempted = new Set(attemptedUids);
+
+  const active = employees
+    .filter((e) => e.status === 'ACTIVE')
+    .sort((a, b) => a.priority - b.priority || a.uid.localeCompare(b.uid));
+
+  if (active.length === 0) return { uid: null, forced: false };
+
+  const eligible = active.filter((e) => !attempted.has(e.uid));
+
+  // Everyone has had a turn — the lowest-priority active employee is the floor.
+  if (eligible.length === 0) {
+    return { uid: active[active.length - 1].uid, forced: true };
+  }
+
+  // One candidate left: they are the end of the lane.
+  if (eligible.length === 1) {
+    return { uid: eligible[0].uid, forced: true };
+  }
+
+  return { uid: eligible[0].uid, forced: false };
 }

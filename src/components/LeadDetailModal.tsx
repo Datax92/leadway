@@ -9,6 +9,7 @@ import { addFollowUp, setLeadStatus, closeDeal, PAYMENT_METHODS, acceptLead } fr
 import { USER_SETTABLE_STATUSES, LEAD_STATUS_LABELS, isTerminal, type LeadStatus } from "@/lib/leadStatus";
 import { whatsAppUrl, telUrl, formatPhone } from "@/lib/phone";
 import { formatMoney } from "@/lib/money";
+import { ACCEPT_WINDOW_MINUTES } from "@/lib/constants/distribution";
 import { formatBusinessDate, formatBusinessDateTime } from "@/lib/dates";
 import {
   Phone,
@@ -423,8 +424,8 @@ function AcceptLeadBanner({
         </h3>
         <p className="text-[11px] text-indigo-700 mt-0.5">
           {userRole === "admin"
-            ? "Assigned employee has 10 minutes to accept. You can force-accept for them here."
-            : "Please accept this lead within 10 minutes to prevent auto-reassignment."}
+            ? `Assigned employee has ${ACCEPT_WINDOW_MINUTES} minutes to accept. You can force-accept for them here.`
+            : `Please accept this lead within ${ACCEPT_WINDOW_MINUTES} minutes to prevent auto-reassignment.`}
         </p>
       </div>
       <button
@@ -700,6 +701,7 @@ const EVENT_LABELS: Record<string, string> = {
   MANUALLY_REASSIGNED: "Reassigned by Admin",
   AUTO_REASSIGNED: "Reassigned automatically",
   LEAD_ACCEPTED: "Accepted by Employee",
+  FORCE_ACCEPTED: "Force-accepted — end of priority lane",
   EXPIRED: "Acceptance window expired",
   AUTO_ASSIGN_FAILED: "No active employee available",
   STATUS_CHANGED: "Status changed",

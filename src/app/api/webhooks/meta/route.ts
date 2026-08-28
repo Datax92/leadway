@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/server';
+import { ADMIN_ASSIGN_WINDOW_MS } from '@/lib/constants/distribution';
 import { FieldValue } from 'firebase-admin/firestore';
 import {
   verifyMetaSignature,
@@ -12,7 +13,7 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const ADMIN_ASSIGN_WINDOW_MS = 5 * 60_000; // BR-4
+
 
 /**
  * Meta's subscription handshake. Meta calls this once when the webhook is first

@@ -71,7 +71,7 @@ export function buildEmployeeMetrics(
     const ownDeals = deals.filter((deal) => deal.userId === employee.uid);
 
     // Offered to them at some point, but the lead now sits with someone else —
-    // that is a lapsed 10-minute window (BR-8).
+    // that is a lapsed accept window (BR-8).
     const missed = leadsInRange.filter(
       (lead) =>
         Array.isArray(lead.attemptedAssignees) &&
