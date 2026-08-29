@@ -888,3 +888,48 @@ deployment config rather than this bug.
   (`readAt ASC, targetRole ASC, createdAt DESC, __name__ DESC`), rather than
   reasoned about — the previous round's mistake was exactly a plausible-looking
   guess at this.
+
+### 2026-08-29 — Employee KPI round-trip verified; call button no longer covers the total
+
+Asked whether the employee dashboard actually works, so it was exercised rather
+than reasoned about. One follow-up logged on an accepted lead (1:15 call +
+Meeting Held), figures read before and after via soft navigation:
+
+| | before | after | expected |
+|---|---|---|---|
+| Connects MTD | 125% | **126%** | +1 of 200 = +0.5% |
+| Meeting MTD | 125% | **130%** | +1 of 20 = +5% |
+| Client Registration | 138% | 138% | unchanged — no deal closed |
+| MTD headline | 130.2% | **131.4%** | weighted 40/40/20 |
+| Target Achieved | 155.83% | 155.83% | unchanged — no revenue |
+
+Exactly the right figures moved and the right ones did not. Attendance
+Check Out advanced during the session, confirming the heartbeat is live.
+
+**Testing note for anyone repeating this:** demo state is module memory, so a
+`page.goto` re-seeds the store and silently discards the write. The first two
+attempts read unchanged figures for that reason, not because the increment was
+broken. Navigate in-app.
+
+**Found and fixed:** the floating call button is `position: fixed` at the
+viewport's bottom-right, and at some scroll positions it landed exactly on the
+"Total Portfolio" figure and hid it. The total row now reserves the button's
+footprint — but only when the button is rendered, since padding it
+unconditionally would leave every other user's total short of the card edge.
+Asserted by bounding box: total ends at x=1389, button starts at x=1394.
+
+**The thing that will look like a bug on the live project and is not:** there is
+no backfill. `users/{uid}/kpiMonths/{YYYY-MM}` counters are incremented inside
+the follow-up and deal transactions, so they only count work logged *since the
+KPI module shipped*. Every follow-up and deal recorded before that was never
+counted and no script exists to replay them. A real employee's dashboard
+therefore starts at or near 0% and climbs only as new work is logged. A
+backfill would mean walking every lead's `followUps` subcollection and every
+`closedDeals` document, bucketing by Karachi month and crediting
+`assignedUserId` — deliberately not written without a decision on whether
+historical calls, whose duration was never recorded, may count as Connects.
+They cannot be verified after the fact.
+
+- **Validation**: `typecheck` 0 errors, `eslint src` unchanged at 7 pre-existing
+  errors. Verified in Chromium at 1500×1400 @2x as an employee: zero console
+  errors, every panel populated, KPI deltas as tabulated above.

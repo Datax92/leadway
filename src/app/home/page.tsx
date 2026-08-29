@@ -522,6 +522,13 @@ export default function HomePage() {
               justifyContent: "space-between",
               gap: 16,
               paddingTop: 16,
+              // The call button is fixed to the viewport's bottom-right, so at
+              // some scroll position it lands exactly on this figure and hides
+              // it. Reserve its footprint (52px + 22px inset, less the card's
+              // own padding) only when the button is actually rendered —
+              // padding it unconditionally would leave every other user's
+              // total sitting oddly short of the edge.
+              paddingRight: awaitingAccept[0]?.phone ? 52 : 0,
             }}
           >
             <span
