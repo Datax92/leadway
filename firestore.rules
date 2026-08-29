@@ -104,8 +104,26 @@ service cloud.firestore {
 
     // Closed deals carry customer contact details and financials. An employee
     // sees only the deals credited to them (PRD §2: own revenue/profit only).
+    //
+    // `get` and `list` are split because the two cases fail differently.
+    //
+    // The document id **is** the lead id, so the detail pane reads
+    // `closedDeals/{leadId}` directly to find out whether a lead has been
+    // closed. On a lead with no deal that document does not exist, `resource`
+    // is null, and `resource.data.userId` then errors — which Firestore treats
+    // as a false condition and reports to the client as
+    // `permission-denied`, not "not found". Every employee opening the Deal
+    // Entry tab on an open lead hit that. Allowing the null case discloses
+    // nothing: the client can already see the lead is not closed.
+    //
+    // A list, by contrast, is checked before it runs and must prove every
+    // document it could return is readable, so `useMyDeals` carries
+    // where('userId','==',uid). `resource` is never null there — the
+    // documents exist by definition.
     match /closedDeals/{dealId} {
-      allow read: if isAdmin()
+      allow get: if isAdmin()
+        || (isEmployee() && (resource == null || resource.data.userId == request.auth.uid));
+      allow list: if isAdmin()
         || (isEmployee() && resource.data.userId == request.auth.uid);
       allow write: if false;
     }

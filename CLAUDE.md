@@ -933,3 +933,55 @@ They cannot be verified after the fact.
 - **Validation**: `typecheck` 0 errors, `eslint src` unchanged at 7 pre-existing
   errors. Verified in Chromium at 1500×1400 @2x as an employee: zero console
   errors, every panel populated, KPI deltas as tabulated above.
+
+### 2026-08-29 — Security Rules now have tests; `closedDeals` get fixed
+
+**Reported:** `[useDealForLead] FirebaseError: Missing or insufficient
+permissions`, alongside the two index errors (those are the previous entry's
+fix, not yet deployed — the console tokens decode to exactly the definitions now
+in `firestore.indexes.json`).
+
+**Cause — a different failure mode from the last two.** `useDealForLead` reads
+`closedDeals/{leadId}` as a single document, so the list-proof rule does not
+apply. The problem is that **on a `get` of a document that does not exist,
+`resource` is null**, so `resource.data.userId` errors, and Firestore reports an
+errored condition to the client as `permission-denied` rather than as an empty
+snapshot. Every employee opening the Deal Entry tab on a lead that has not been
+closed hit it. Admins never did — `isAdmin()` short-circuits first.
+
+`read` is now split into `get` (allows the null-resource case) and `list`
+(unchanged, and provable because `useMyDeals` carries `where('userId','==',uid)`).
+Allowing the missing document discloses nothing: the client can already see the
+lead is not closed.
+
+**Rules are now tested.** Three bugs of this family have shipped, and none of
+them is catchable by typecheck, lint, unit tests or clicking around — the rules
+only execute inside Firestore. `scripts/rules.test.mjs` runs 26 assertions
+against the emulator via `npm run test:rules`, covering both failure modes and
+the cross-employee boundaries:
+
+- the unscoped notification query fails; the `targetUid`-scoped one succeeds
+- an employee cannot sweep `targetRole == 'employee'` (the leak closed earlier)
+- a missing deal returns an **empty snapshot**, not a denial
+- an employee cannot read a colleague's deal, lead, attendance or KPI counters
+- the unscoped lead and ledger lists fail; the scoped ones succeed
+- attendance, leads and deals reject every client write
+
+The suite was checked against the *old* rule to confirm it has teeth: reverting
+the `closedDeals` change fails exactly one test — "a lead with no deal returns
+an empty snapshot for its owner" — and nothing else.
+
+`test:rules` is separate from `npm run check` because it needs Java and the
+Firebase CLI. `firebase-tools` is deliberately **not** a devDependency (it pulls
+~460 packages and the CLI is already installed for deploys);
+`@firebase/rules-unit-testing` is.
+
+**Audit done at the same time:** every client query was checked against its rule.
+All the admin-only reads (`useFinancials`, `useEmployees`, `useTeamKpi`,
+accounts, campaigns, expenses) are gated by an `isAdmin` flag at the call site,
+and the employee-scoped ones (`useLeads`, `useMyDeals`, `useAttendance`,
+`useKpi`) all carry the constraint their rule requires. `closedDeals` was the
+only remaining mismatch.
+
+- **Validation**: `test:rules` 26/26 against the emulator, `typecheck` 0 errors,
+  `test` 118/118, `eslint src` unchanged at 7 pre-existing errors.
