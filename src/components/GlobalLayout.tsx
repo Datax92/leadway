@@ -14,7 +14,6 @@ import { useAuth } from "@/context/AuthContext";
 import { NotificationsPanel } from "./NotificationsPanel";
 import Link from "next/link";
 import { BrandLogo } from "./BrandLogo";
-import CursorGrid from "./effects/CursorGrid";
 
 export function GlobalLayout({ children }: { children: React.ReactNode }) {
   const [isSidebarOpen, setSidebarOpen] = useState(false);
@@ -132,8 +131,6 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex h-screen bg-[#e9f1f0] overflow-hidden text-[#2b3a39]">
-      {pathname === "/home" && <CursorGrid />}
-
       {/* Sidebar overlay (mobile only) */}
       {isSidebarOpen && (
         <div

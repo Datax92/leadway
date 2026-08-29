@@ -684,32 +684,3 @@
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.12);
 }
-
-/* -------------------------------------------------------------------------- */
-/* Day End Report layout                                                       */
-/*                                                                             */
-/* Plain CSS, not Tailwind utilities. The dashboard has to render identically  */
-/* on any machine, including one whose Tailwind build never scanned the        */
-/* dashboard components — a missed arbitrary value there collapses the whole   */
-/* row. Everything else on that screen is inline-styled for the same reason;   */
-/* these two rules exist only because media queries cannot be written inline.  */
-/* -------------------------------------------------------------------------- */
-
-.dayend-row-attendance,
-.dayend-row-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-}
-
-@media (min-width: 1120px) {
-  /* Attendance takes the space left over; the two tiles size to their content. */
-  .dayend-row-attendance {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  /* The reference splits both lower rows roughly 42 / 58. */
-  .dayend-row-split {
-    grid-template-columns: minmax(0, 0.72fr) minmax(0, 1fr);
-  }
-}

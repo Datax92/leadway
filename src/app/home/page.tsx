@@ -46,7 +46,15 @@ import {
   T,
   type Series,
 } from "@/components/dashboard/dayEndChrome";
+import { useElementWidth } from "@/components/dashboard/useElementWidth";
 import { AlertTriangle, Briefcase, Clock, Target, TrendingUp } from "lucide-react";
+
+/**
+ * Above this container width the design lays out side by side. Measured on
+ * the container in JS rather than declared in a media query — see
+ * `useElementWidth` for why.
+ */
+const WIDE = 900;
 
 /** Portfolio badge tints, darkest first, matching the design's ordering. */
 const CATEGORY_TINTS: Record<string, string> = {
@@ -147,6 +155,8 @@ export default function HomePage() {
   const ownKpi = useEmployeeKpi(isAdmin ? undefined : user?.uid, profile.targets);
   const kpi = isAdmin ? teamKpi : ownKpi;
   const attendance = useAttendance(user?.uid, getIdToken);
+  const { ref: frameRef, width: frameWidth } = useElementWidth<HTMLDivElement>();
+  const wide = frameWidth >= WIDE;
 
   const [viewingLead, setViewingLead] = useState<Lead | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -207,8 +217,15 @@ export default function HomePage() {
   // honest-looking zeros that are really a permissions problem.
   const dataError = kpi.error ?? attendance.error;
 
+  const rowStyle = (columns: string) => ({
+    display: "grid",
+    gridTemplateColumns: wide ? columns : "minmax(0, 1fr)",
+    gap: 16,
+  });
+
   return (
     <div
+      ref={frameRef}
       style={{
         display: "flex",
         flexDirection: "column",
@@ -349,7 +366,7 @@ export default function HomePage() {
       {/* ------------------------------------------------------------------ */}
       {/* Attendance + the two period tiles                                   */}
       {/* ------------------------------------------------------------------ */}
-      <div className="dayend-row-attendance">
+      <div style={rowStyle("minmax(0, 1.6fr) minmax(0, 1fr)")}>
         <AttendanceStrip today={attendance.today} />
         <div style={{ display: "flex", gap: 16 }}>
           <PeriodTile label="MTD" attainment={kpi.mtdOverall} background={T.mtd} />
@@ -360,7 +377,7 @@ export default function HomePage() {
       {/* ------------------------------------------------------------------ */}
       {/* KPI — MTD and YTD                                                   */}
       {/* ------------------------------------------------------------------ */}
-      <div className="dayend-row-split">
+      <div style={rowStyle("minmax(0, 0.72fr) minmax(0, 1fr)")}>
         <SectionCard icon={<TrendingUp size={19} />} title="KPI – MTD">
           <div
             style={{
@@ -412,7 +429,7 @@ export default function HomePage() {
       {/* ------------------------------------------------------------------ */}
       {/* Target Achieved + Portfolio                                         */}
       {/* ------------------------------------------------------------------ */}
-      <div className="dayend-row-split">
+      <div style={rowStyle("minmax(0, 0.72fr) minmax(0, 1fr)")}>
         <SectionCard icon={<Target size={19} />} title="Target Achieved">
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, paddingTop: 4 }}>
             {(

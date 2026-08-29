@@ -631,3 +631,48 @@ permissions failure is worse than an error message.
   1500x1250 @2x for both roles: zero console errors, no horizontal overflow,
   and the Attendance section's *computed* background asserted as
   `rgb(61, 139, 133)` rather than trusted from a screenshot.
+
+### 2026-08-29 — Dashboard layout driven by measured width, animated background removed
+
+**Reported (second time):** the Attendance bar and the MTD/YTD tiles were still
+stacking on the owner's machine, at a viewport of roughly 1835px — far past the
+1120px media query that was supposed to put them side by side.
+
+**Cause:** the previous round moved the card *colours* to inline styles but left
+the two responsive rows as classes backed by rules in `globals.css`. Those rules
+were not in the owner's compiled stylesheet, so the breakpoint never fired and
+the page rendered its narrow layout on a wide screen. Same failure mode as the
+arbitrary-value problem before it: a build artefact that silently lacks a rule.
+
+**Fix:** the layout no longer reads any stylesheet. `useElementWidth` measures
+the dashboard's own container with a `ResizeObserver` and the grid columns are
+set inline from that number. Two consequences worth keeping:
+
+- It cannot be broken by a stale or partial CSS build.
+- It measures the **container**, not the viewport, so the split is correct
+  whatever width the sidebar is taking — a viewport media query cannot know
+  that.
+
+The dead `.dayend-row-*` rules were removed from `globals.css`.
+
+**Proportions:** the attendance bar and the tile pair now split 1.6 : 1, sampled
+from the reference (1165px against 730px). The earlier `1fr auto` gave the tiles
+22% of the row where the design gives them 37%.
+
+**Animated background removed** from `/home` at the owner's request —
+`<CursorGrid />` and its import are gone from `GlobalLayout`. It still renders on
+the login page, which was not in scope. Asserted in the browser as
+`document.querySelectorAll('canvas').length === 0` on the dashboard.
+
+**Not done:** the owner supplied a Claude Design MCP link to the authoritative
+`Day End Dashboard.dc.html`. `DesignSync` refused — design-system authorization
+cannot be granted from a non-interactive session. Everything above is still
+measured from the reference image, not the source file. To close that gap the
+owner needs to run `/design-login` once from an interactive Claude Code session,
+or attach the `.dc.html` directly.
+
+- **Validation**: `typecheck` 0 errors, `test` 97/97, `build` 33 routes,
+  `eslint src` unchanged at 7 pre-existing errors. Verified in Chromium at
+  1835 / 1400 / 1100 / 900px: side-by-side down to a 900px container, stacked
+  below, attendance background asserted `rgb(61, 139, 133)` at every width, zero
+  canvases, zero console errors, no horizontal overflow.
