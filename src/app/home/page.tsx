@@ -1,24 +1,23 @@
 "use client";
 
 /**
- * The Day End Report — the dashboard both roles land on, built to the approved
- * design.
+ * The Day End Dashboard.
+ *
+ * Built to `Day End Dashboard.dc.html` from the Claude Design project — the
+ * grid definitions, paddings, type scale and colours below are the design's own
+ * values, not estimates from a screenshot. See `dayEndChrome` for why every one
+ * of them is an inline style.
  *
  * Same page, two scopes: an admin sees the whole team summed, an employee sees
  * only their own numbers. Nothing is role-forked beyond that scope and the
  * "leads waiting to be accepted" block, which only an employee can act on.
  *
- * Layout and every design value are inline styles rather than Tailwind
- * arbitrary classes — see the note at the top of `dayEndChrome`. This screen
- * must render identically on any machine, including one whose Tailwind build
- * never scanned these files.
- *
  * Everything measured is an attainment against a target (see `lib/kpi`):
  *
  *   Attendance       observed from activity, located by IP (`lib/attendance`)
  *   MTD / YTD        weighted attainment across the three KPIs
- *   KPI – MTD        each KPI this month against this month's target
- *   KPI – YTD        the year month by month, all three series
+ *   KPI - MTD        each KPI this month against this month's target
+ *   KPI - YTD        the year month by month, all three series
  *   Target Achieved  revenue against the revenue target
  *   Portfolio (YTD)  closed revenue split by deal category
  */
@@ -31,37 +30,42 @@ import { useLeads, type Lead } from "@/hooks/useLeads";
 import { useEmployeeKpi, useTeamKpi } from "@/hooks/useKpi";
 import { useMyProfile } from "@/hooks/useEmployees";
 import { useAttendance } from "@/hooks/useAttendance";
-import { formatMoney, formatCompactMoney } from "@/lib/money";
+import { formatMoney } from "@/lib/money";
 import { DEAL_CATEGORIES } from "@/lib/constants/deals";
 import { MONTH_SHORT_LABELS } from "@/lib/kpi";
 import { LeadDetailModal } from "@/components/LeadDetailModal";
 import { AttendanceStrip } from "@/components/dashboard/AttendanceStrip";
-import {
-  ChartLegend,
-  Donut,
-  EmptyNote,
-  GroupedBarChart,
-  PortfolioRow,
-  SectionCard,
-  T,
-  type Series,
-} from "@/components/dashboard/dayEndChrome";
 import { useElementWidth } from "@/components/dashboard/useElementWidth";
-import { AlertTriangle, Briefcase, Clock, Target, TrendingUp } from "lucide-react";
+import {
+  BriefcaseIcon,
+  ChartLegend,
+  D,
+  MonthChart,
+  PortfolioRow,
+  Ring,
+  SectionCard,
+  TargetIcon,
+  TrendIcon,
+  type MonthBars,
+} from "@/components/dashboard/dayEndChrome";
 
 /**
- * Above this container width the design lays out side by side. Measured on
- * the container in JS rather than declared in a media query — see
- * `useElementWidth` for why.
+ * Below this container width the design's three-column top row and its
+ * 0.82 / 1.18 splits cannot hold their minimums, so the rows stack. Measured on
+ * the container in JS rather than declared in a media query — a stylesheet is a
+ * build artefact, and a breakpoint that silently fails to load renders the
+ * narrow layout on a wide screen.
  */
-const WIDE = 900;
+const WIDE = 860;
 
-/** Portfolio badge tints, darkest first, matching the design's ordering. */
-const CATEGORY_TINTS: Record<string, string> = {
-  Rental: "#3f8f8a",
-  Installment: "#5aa8a3",
-  Investment: "#8cc3bf",
-};
+/** The design's own phone glyph, for the floating action button. */
+const PHONE_PATH =
+  "M5 4h3l2 5-2.2 1.6a12 12 0 0 0 5.6 5.6L15 14l5 2v3a2 2 0 0 1-2.2 2A16 16 0 0 1 3 6.2 2 2 0 0 1 5 4Z";
+
+/** `PKR 5.9M` — the portfolio format the design prints. */
+function pkrMillions(amount: number): string {
+  return `PKR ${(amount / 1_000_000).toFixed(1)}M`;
+}
 
 function CountdownBadge({ deadline }: { deadline: { toMillis?: () => number } | null | undefined }) {
   const deadlineMs = deadline?.toMillis?.() ?? null;
@@ -87,59 +91,67 @@ function CountdownBadge({ deadline }: { deadline: { toMillis?: () => number } | 
         flexShrink: 0,
         alignItems: "center",
         gap: 5,
-        borderRadius: 999,
+        borderRadius: 16,
         border: `1px solid ${expired ? "#efc9c0" : "#e3d8bf"}`,
         background: expired ? "#fdeeeb" : "#fbf6ea",
-        padding: "2px 10px",
+        padding: "3px 10px",
         fontSize: 11.5,
+        fontWeight: 600,
         fontVariantNumeric: "tabular-nums",
         color: expired ? "#a33a29" : "#8a7440",
       }}
     >
-      <Clock size={11} />
       {expired ? "Window closed" : `${minutes}:${String(seconds).padStart(2, "0")} left`}
     </span>
   );
 }
 
-/** The two flat teal tiles beside Attendance. */
-function PeriodTile({
+/** One of the two gradient gauge cards beside Attendance. */
+function GaugeCard({
   label,
-  attainment,
+  percent,
   background,
 }: {
   label: string;
-  attainment: number;
+  percent: number;
   background: string;
 }) {
   return (
     <div
       style={{
         display: "flex",
-        flex: 1,
-        minWidth: 172,
         flexDirection: "column",
-        alignItems: "center",
-        gap: 12,
-        borderRadius: 18,
+        gap: 8,
+        padding: "18px 20px",
+        borderRadius: D.cardRadius,
+        color: "#fff",
         background,
-        padding: "20px 22px",
+        boxShadow: D.gaugeShadow,
+        minWidth: 0,
       }}
     >
-      <span style={{ alignSelf: "flex-start", fontSize: 16, fontWeight: 600, color: T.white }}>
-        {label}
-      </span>
-      <Donut
-        actual={attainment}
-        target={1}
-        size={110}
-        thickness={12}
-        color={T.white}
-        trackColor="rgba(255,255,255,0.28)"
-        decimals={1}
-        valueSize={21}
-        valueColor={T.white}
-      />
+      <div style={{ fontSize: 14, fontWeight: 700, letterSpacing: "0.3px" }}>{label}</div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flex: 1,
+          minWidth: 0,
+        }}
+      >
+        <Ring
+          percent={percent}
+          label={`${percent.toFixed(1)}%`}
+          color="#ffffff"
+          trackColor="rgba(255,255,255,0.28)"
+          viewBox={96}
+          radius={38}
+          strokeWidth={9}
+          maxWidth={96}
+          valueColor="#fff"
+        />
+      </div>
     </div>
   );
 }
@@ -155,40 +167,18 @@ export default function HomePage() {
   const ownKpi = useEmployeeKpi(isAdmin ? undefined : user?.uid, profile.targets);
   const kpi = isAdmin ? teamKpi : ownKpi;
   const attendance = useAttendance(user?.uid, getIdToken);
+
   const { ref: frameRef, width: frameWidth } = useElementWidth<HTMLDivElement>();
   const wide = frameWidth >= WIDE;
 
   const [viewingLead, setViewingLead] = useState<Lead | null>(null);
-  const [mounted, setMounted] = useState(false);
 
-  useEffect(() => {
-    if (!loading && user) {
-      const timer = setTimeout(() => setMounted(true), 40);
-      return () => clearTimeout(timer);
-    }
-  }, [loading, user]);
-
-  const series = useMemo<Series[]>(
-    () => [
-      {
-        key: "connects",
-        label: "Connects",
-        color: "#3f8f8a",
-        values: kpi.byMonth.map((m) => m.counts.connects),
-      },
-      {
-        key: "registrations",
-        label: "Client Registration",
-        color: "#123734",
-        values: kpi.byMonth.map((m) => m.counts.registrations),
-      },
-      {
-        key: "meetings",
-        label: "Meeting",
-        color: "#8cc3bf",
-        values: kpi.byMonth.map((m) => m.counts.meetings),
-      },
-    ],
+  const months = useMemo<MonthBars[]>(
+    () =>
+      kpi.byMonth.map((month, index) => ({
+        label: MONTH_SHORT_LABELS[index],
+        values: [month.counts.connects, month.counts.registrations, month.counts.meetings],
+      })),
     [kpi.byMonth]
   );
 
@@ -208,78 +198,74 @@ export default function HomePage() {
         ? "Admin"
         : "there");
 
-  const portfolioTotal = DEAL_CATEGORIES.reduce(
-    (total, category) => total + (kpi.portfolio[category] ?? 0),
-    0
-  );
+  const portfolioMax = Math.max(...DEAL_CATEGORIES.map((c) => kpi.portfolio[c] ?? 0), 0);
+  const portfolioTotal = DEAL_CATEGORIES.reduce((sum, c) => sum + (kpi.portfolio[c] ?? 0), 0);
 
-  // A denied read is not the same as a quiet month. Saying so beats a wall of
-  // honest-looking zeros that are really a permissions problem.
+  // A denied read is not a quiet month. Saying so beats a wall of honest-looking
+  // zeros that are really a permissions problem.
   const dataError = kpi.error ?? attendance.error;
 
-  const rowStyle = (columns: string) => ({
+  const legend = [
+    { label: "Connects", color: D.series[0] },
+    { label: "Client Registration", color: D.series[1] },
+    { label: "Meeting", color: D.series[2] },
+  ];
+
+  const splitRow: React.CSSProperties = {
     display: "grid",
-    gridTemplateColumns: wide ? columns : "minmax(0, 1fr)",
+    gridTemplateColumns: wide ? "minmax(0,0.82fr) minmax(0,1.18fr)" : "minmax(0,1fr)",
     gap: 16,
-  });
+  };
 
   return (
+    // Full-bleed: the design owns its own 26/28/34 padding, so the app shell's
+    // padding is cancelled rather than added to it.
     <div
       ref={frameRef}
       style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 16,
-        opacity: mounted ? 1 : 0,
-        transform: mounted ? "translateY(0)" : "translateY(12px)",
-        transition: "opacity 500ms ease-out, transform 500ms ease-out",
+        margin: -24,
+        padding: "26px 28px 34px",
+        minHeight: "100%",
+        background: D.page,
+        color: "#2b3a39",
+        fontFamily: "var(--font-dashboard), 'Plus Jakarta Sans', system-ui, sans-serif",
       }}
     >
       {/* ------------------------------------------------------------------ */}
       {/* Greeting                                                            */}
       {/* ------------------------------------------------------------------ */}
-      <header>
-        <h1
-          style={{
-            margin: 0,
-            fontSize: 40,
-            lineHeight: 1.15,
-            fontWeight: 700,
-            letterSpacing: "-0.8px",
-            color: T.ink,
-          }}
-        >
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.9px", color: D.ink }}>
           Hi {displayName}
-        </h1>
-        <p
+        </div>
+        <div
           style={{
-            margin: "2px 0 0",
-            fontSize: 28,
-            lineHeight: 1.2,
-            fontWeight: 600,
-            color: T.mtd,
+            fontSize: 25,
+            fontWeight: 700,
+            letterSpacing: "-0.6px",
+            color: D.tealLight,
+            marginTop: 2,
           }}
         >
           Day End Report
-        </p>
-      </header>
+        </div>
+      </div>
 
       {dataError && (
         <div
           role="alert"
           style={{
             display: "flex",
-            alignItems: "flex-start",
             gap: 10,
-            borderRadius: 14,
+            borderRadius: D.cardRadius,
             border: "1px solid #f0c4bd",
             background: "#fdeeeb",
             padding: "12px 16px",
+            marginBottom: 16,
             fontSize: 13,
             color: "#a33a29",
           }}
         >
-          <AlertTriangle size={15} style={{ marginTop: 1, flexShrink: 0 }} />
           <span>
             {dataError} Figures below may read zero until this is resolved — if these collections
             are new, the Firestore Security Rules need deploying (<code>npm run deploy:rules</code>).
@@ -287,23 +273,21 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Leads still waiting on this employee — the one thing on this page   */}
-      {/* that is an action rather than a report.                             */}
+      {/* Leads waiting on this employee — the one action on an otherwise      */}
+      {/* read-only report.                                                    */}
       {!isAdmin && awaitingAccept.length > 0 && (
-        <section
+        <div
           style={{
-            borderRadius: 18,
+            borderRadius: D.cardRadius,
             border: "1px solid #e3d8bf",
             background: "#fbf6ea",
             padding: "16px 20px",
+            marginBottom: 16,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-            <AlertTriangle size={17} style={{ flexShrink: 0, color: "#c99a3f" }} />
-            <h2 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "#6f5a29" }}>
-              {awaitingAccept.length} lead{awaitingAccept.length === 1 ? "" : "s"} waiting for you to
-              accept
-            </h2>
+          <div style={{ fontSize: 14, fontWeight: 700, color: "#6f5a29", marginBottom: 12 }}>
+            {awaitingAccept.length} lead{awaitingAccept.length === 1 ? "" : "s"} waiting for you to
+            accept
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {awaitingAccept.map((lead) => (
@@ -318,22 +302,23 @@ export default function HomePage() {
                   alignItems: "center",
                   justifyContent: "space-between",
                   gap: 12,
-                  borderRadius: 12,
+                  borderRadius: 10,
                   border: "1px solid #efe6d0",
-                  background: T.white,
+                  background: "#fff",
                   padding: "12px 16px",
                   textAlign: "left",
                   cursor: "pointer",
+                  fontFamily: "inherit",
                 }}
               >
                 <span style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: 13.5, color: T.ink }}>{lead.name}</span>
+                  <span style={{ fontSize: 14.5, fontWeight: 600, color: D.ink }}>{lead.name}</span>
                   <span
                     style={{
                       display: "block",
                       marginTop: 2,
-                      fontSize: 11.5,
-                      color: T.faint,
+                      fontSize: 12,
+                      color: D.monthLabel,
                       whiteSpace: "nowrap",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -347,11 +332,12 @@ export default function HomePage() {
                   {lead.acceptDeadlineAt && <CountdownBadge deadline={lead.acceptDeadlineAt} />}
                   <span
                     style={{
-                      borderRadius: 999,
-                      background: T.ring,
-                      padding: "6px 14px",
-                      fontSize: 12.5,
-                      color: T.white,
+                      borderRadius: 8,
+                      background: D.teal,
+                      padding: "8px 14px",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      color: "#fff",
                     }}
                   >
                     Review &amp; Accept
@@ -360,172 +346,238 @@ export default function HomePage() {
               </button>
             ))}
           </div>
-        </section>
+        </div>
       )}
 
       {/* ------------------------------------------------------------------ */}
-      {/* Attendance + the two period tiles                                   */}
+      {/* Attendance + the two gauges                                         */}
       {/* ------------------------------------------------------------------ */}
-      <div style={rowStyle("minmax(0, 1.6fr) minmax(0, 1fr)")}>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: wide
+            ? "minmax(320px,1fr) minmax(150px,212px) minmax(150px,212px)"
+            : "minmax(0,1fr)",
+          gap: 16,
+          marginBottom: 16,
+        }}
+      >
         <AttendanceStrip today={attendance.today} />
-        <div style={{ display: "flex", gap: 16 }}>
-          <PeriodTile label="MTD" attainment={kpi.mtdOverall} background={T.mtd} />
-          <PeriodTile label="YTD" attainment={kpi.ytdOverall} background={T.ytd} />
-        </div>
+        <GaugeCard label="MTD" percent={kpi.mtdOverall * 100} background={D.mtdBg} />
+        <GaugeCard label="YTD" percent={kpi.ytdOverall * 100} background={D.ytdBg} />
       </div>
 
       {/* ------------------------------------------------------------------ */}
-      {/* KPI — MTD and YTD                                                   */}
+      {/* KPI - MTD and KPI - YTD                                             */}
       {/* ------------------------------------------------------------------ */}
-      <div style={rowStyle("minmax(0, 0.72fr) minmax(0, 1fr)")}>
-        <SectionCard icon={<TrendingUp size={19} />} title="KPI – MTD">
+      <div style={{ ...splitRow, marginBottom: 16 }}>
+        <SectionCard icon={TrendIcon} title="KPI - MTD" padding="20px 22px 24px">
           <div
             style={{
-              display: "flex",
-              height: "100%",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-around",
-              gap: 20,
-              paddingTop: 6,
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(84px, 1fr))",
+              gap: "14px 12px",
             }}
           >
-            {kpi.mtdReadings.map((reading) => (
-              <Donut
+            {kpi.mtdReadings.map((reading, index) => (
+              <div
                 key={reading.metric}
-                actual={reading.actual}
-                target={reading.target}
-                label={reading.label}
-              />
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 12,
+                  minWidth: 0,
+                }}
+              >
+                <Ring
+                  // The arc stops at a full circle; the printed figure does not.
+                  percent={Math.min(reading.percent, 100)}
+                  label={`${reading.percent}%`}
+                  color={reading.ratio >= 1 ? D.kpiOnTarget[index] : D.amber}
+                  trackColor={D.donutTrack}
+                  viewBox={104}
+                  radius={42}
+                  strokeWidth={10}
+                  maxWidth={104}
+                />
+                <span
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    color: D.body,
+                    textAlign: "center",
+                    minWidth: 0,
+                  }}
+                >
+                  {reading.label}
+                </span>
+              </div>
             ))}
           </div>
         </SectionCard>
 
         <SectionCard
-          icon={<TrendingUp size={19} />}
-          title="KPI – YTD"
+          icon={TrendIcon}
+          title="KPI - YTD"
+          padding="20px 22px 18px"
           actions={
-            <>
-              <ChartLegend series={series} />
+            <span style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+              <ChartLegend items={legend} />
               <span
                 style={{
-                  borderRadius: 999,
-                  background: T.divider,
-                  padding: "6px 14px",
-                  fontSize: 13.5,
-                  fontVariantNumeric: "tabular-nums",
-                  color: T.body,
+                  padding: "4px 13px",
+                  borderRadius: 16,
+                  background: "#eef5f4",
+                  border: `1px solid ${D.cardBorder}`,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: D.muted,
                 }}
               >
                 {kpi.year}
               </span>
-            </>
+            </span>
           }
         >
-          <GroupedBarChart series={series} monthLabels={[...MONTH_SHORT_LABELS]} />
+          <MonthChart months={months} />
         </SectionCard>
       </div>
 
       {/* ------------------------------------------------------------------ */}
-      {/* Target Achieved + Portfolio                                         */}
+      {/* Target Achieved + Current Portfolio                                 */}
       {/* ------------------------------------------------------------------ */}
-      <div style={rowStyle("minmax(0, 0.72fr) minmax(0, 1fr)")}>
-        <SectionCard icon={<Target size={19} />} title="Target Achieved">
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, paddingTop: 4 }}>
+      <div style={splitRow}>
+        <SectionCard icon={TargetIcon} title="Target Achieved" padding="20px 22px 24px">
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
             {(
               [
                 { label: "MTD", actual: kpi.mtd.revenue, target: kpi.mtdTargets.revenue },
                 { label: "YTD", actual: kpi.ytd.revenue, target: kpi.ytdTargets.revenue },
               ] as const
-            ).map((cell) => (
-              <div
-                key={cell.label}
-                style={{
-                  borderRadius: 14,
-                  border: `1px solid #eaf3f2`,
-                  background: T.softCard,
-                  padding: "18px 14px",
-                }}
-              >
-                <div style={{ marginBottom: 12, fontSize: 15, fontWeight: 500, color: T.body }}>
-                  {cell.label}
-                </div>
-                <Donut actual={cell.actual} target={cell.target} size={116} thickness={12} decimals={2} valueSize={20} />
-                <p
+            ).map((cell) => {
+              const ratio = cell.target > 0 ? cell.actual / cell.target : 0;
+              return (
+                <div
+                  key={cell.label}
+                  title={`${formatMoney(cell.actual)} of ${formatMoney(cell.target)}`}
                   style={{
-                    margin: "12px 0 0",
-                    textAlign: "center",
-                    fontSize: 11.5,
-                    fontVariantNumeric: "tabular-nums",
-                    color: T.faint,
+                    background: "#f3faf9",
+                    border: "1px solid #e6f1f0",
+                    borderRadius: 10,
+                    padding: "16px 14px 20px",
+                    minWidth: 0,
                   }}
                 >
-                  {formatCompactMoney(cell.actual)} of {formatCompactMoney(cell.target)}
-                </p>
-              </div>
-            ))}
+                  <div
+                    style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.4px", color: D.body }}
+                  >
+                    {cell.label}
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      marginTop: 12,
+                      minWidth: 0,
+                    }}
+                  >
+                    <Ring
+                      percent={Math.min(ratio * 100, 100)}
+                      label={`${(ratio * 100).toFixed(2)}%`}
+                      color={ratio >= 1 ? D.teal : D.red}
+                      trackColor={D.targetTrack}
+                      viewBox={112}
+                      radius={45}
+                      strokeWidth={10}
+                      maxWidth={112}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </SectionCard>
 
-        <SectionCard icon={<Briefcase size={19} />} title="Current Portfolio (YTD)">
-          {portfolioTotal === 0 ? (
-            <EmptyNote>
-              No closed deals recorded this year yet. The split appears once deals are entered with a
-              portfolio category.
-            </EmptyNote>
-          ) : (
-            <>
-              <div>
-                {DEAL_CATEGORIES.map((category, index) => (
-                  <PortfolioRow
-                    key={category}
-                    label={category}
-                    value={kpi.portfolio[category] ?? 0}
-                    total={portfolioTotal}
-                    tint={CATEGORY_TINTS[category] ?? T.ring}
-                    // Compact here: the exact figure would crowd out the bar it
-                    // labels, and it is on the Closed Deals ledger anyway.
-                    formatValue={formatCompactMoney}
-                    last={index === DEAL_CATEGORIES.length - 1}
-                  />
-                ))}
-              </div>
-              <div
-                style={{
-                  marginTop: 18,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  borderTop: `1px solid ${T.border}`,
-                  paddingTop: 16,
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: 12,
-                    letterSpacing: "1.1px",
-                    textTransform: "uppercase",
-                    color: T.faint,
-                  }}
-                >
-                  Total Portfolio
-                </span>
-                <span
-                  title={formatMoney(portfolioTotal)}
-                  style={{
-                    fontSize: 22,
-                    fontWeight: 700,
-                    fontVariantNumeric: "tabular-nums",
-                    color: T.ringDeep,
-                  }}
-                >
-                  {formatCompactMoney(portfolioTotal)}
-                </span>
-              </div>
-            </>
-          )}
+        <SectionCard
+          icon={BriefcaseIcon}
+          title="Current Portfolio (YTD)"
+          padding="20px 22px 22px"
+          headerGap={6}
+        >
+          {DEAL_CATEGORIES.map((category) => (
+            <PortfolioRow
+              key={category}
+              label={category}
+              amount={kpi.portfolio[category] ?? 0}
+              max={portfolioMax}
+              formatValue={pkrMillions}
+            />
+          ))}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 16,
+              paddingTop: 16,
+            }}
+          >
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                letterSpacing: "1.1px",
+                textTransform: "uppercase",
+                color: D.axis,
+              }}
+            >
+              Total Portfolio
+            </span>
+            <span
+              title={formatMoney(portfolioTotal)}
+              style={{
+                fontSize: 19,
+                fontWeight: 700,
+                letterSpacing: "-0.5px",
+                color: D.tealDeep,
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {pkrMillions(portfolioTotal)}
+            </span>
+          </div>
         </SectionCard>
       </div>
+
+      {/* The design's floating call action. It dials the lead most in need of */}
+      {/* a call — the one waiting to be accepted — rather than being decor.    */}
+      {awaitingAccept[0]?.phone && (
+        <a
+          href={`tel:${awaitingAccept[0].phone}`}
+          aria-label={`Call ${awaitingAccept[0].name}`}
+          title={`Call ${awaitingAccept[0].name}`}
+          style={{
+            position: "fixed",
+            right: 22,
+            bottom: 26,
+            width: 52,
+            height: 52,
+            borderRadius: "50%",
+            background: D.teal,
+            boxShadow: "0 10px 24px rgba(31,92,88,0.3)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 30,
+          }}
+        >
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round">
+            <path d={PHONE_PATH} />
+          </svg>
+        </a>
+      )}
 
       {viewingLead && (
         <LeadDetailModal

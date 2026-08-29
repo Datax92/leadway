@@ -676,3 +676,53 @@ or attach the `.dc.html` directly.
   1835 / 1400 / 1100 / 900px: side-by-side down to a 900px container, stacked
   below, attendance background asserted `rgb(61, 139, 133)` at every width, zero
   canvases, zero console errors, no horizontal overflow.
+
+### 2026-08-29 — Dashboard rebuilt from the design file itself
+
+The owner supplied `Day End Dashboard.dc.html` directly (kept at
+`docs/design/`). Everything before this was measured off a screenshot; this
+round takes the values from the source. What that changed:
+
+| | was (estimated) | design file |
+|---|---|---|
+| Typeface | Poppins | **Plus Jakarta Sans** |
+| Greeting / subtitle | 40px / 28px | **30px / 25px**, weight 800 / 700 |
+| Card radius | 18px | **12px** |
+| Attendance ground | flat `#3d8b85` | **gradient** `#2f7d78 → #3f8f8a` + shadow |
+| MTD / YTD tiles | nested flex beside attendance | **two separate grid columns**, `minmax(150px,212px)`, own gradients |
+| Card surface | `#ffffff` | **`#fbfdfd`** with a `#dceae8` border |
+| Chart scale | rounded to the data's peak | **fixed 0 / 500 / 1000**, bars 7px, plot 184px |
+| Portfolio badge | circle | **34px rounded square, radius 9** |
+| Portfolio bar | share of the total | **share of the largest category** |
+| Card icons | Lucide | the design's **own SVG paths** |
+
+**Fonts are per-design-file, not app-wide.** `Active Leads.dc.html` specifies
+Poppins; `Day End Dashboard.dc.html` specifies Plus Jakarta Sans. Both are
+authoritative for their own screens, so Jakarta is loaded as a second variable
+(`--font-dashboard`) and applied only by the dashboard root. Swapping the global
+face would have silently restyled every leads screen.
+
+**The rings keep the design's own trick:** the arc is clamped to one full circle
+while the printed number is not — the design's Connects gauge literally carries
+`pct: 100, value: "310%"`. A ring that wrapped twice would be indistinguishable
+from 100%.
+
+**The chart's fixed 1000 ceiling is deliberate** and is what the design does. A
+chart that rescaled to its own peak each month would make two months impossible
+to compare.
+
+**Colour is state-derived, matching the design's sample:** a KPI ring under
+target is amber `#e0b44f`, at or over target it is the metric's teal; a Target
+Achieved ring under target is `#c0574a`, at or over it is teal. The design shows
+63% amber and 1.33% / 44.33% red, which those rules reproduce.
+
+The floating call button from the design is wired rather than decorative — it
+dials the lead currently waiting to be accepted, and is absent when there is
+none.
+
+- **Validation**: `typecheck` 0 errors, `test` 97/97, `build` 33 routes,
+  `eslint src` unchanged at 7 pre-existing errors. Verified in Chromium at the
+  design's own 1440px preview width, asserting the *computed* values rather than
+  trusting a screenshot: attendance gradient `linear-gradient(135deg,
+  rgb(47,125,120) 0%, rgb(63,143,138))`, radius `12px`, greeting `30px`,
+  font-family `Plus Jakarta Sans`, 0 canvases, 0 overflow, 0 console errors.

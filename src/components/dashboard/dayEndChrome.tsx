@@ -1,536 +1,454 @@
 "use client";
 
 /**
- * The Day End Report's visual vocabulary, built to the approved design.
+ * The Day End Dashboard's visual vocabulary.
  *
- * **Every design value here is an inline style, not a Tailwind class.** That is
- * deliberate. Tailwind only emits an arbitrary value like `bg-[#3d8b85]` if its
- * scanner saw that exact string in a file it was watching; a stale cache, a
- * partial file copy, or a build that ran before these files existed silently
- * drops the rule and the card renders transparent. This screen has to be exact
- * on any machine, so its colours and sizes do not depend on a build step
- * noticing them.
+ * **Every value here is taken from the design file** (`Day End Dashboard.dc.html`
+ * in the Claude Design project), not estimated from a screenshot — the radii,
+ * paddings, stroke widths, gradients and type sizes below are the ones the
+ * design actually specifies.
  *
- * Every figure is an attainment — something measured against a target — so the
- * primitives take `actual` and `target` rather than a pre-computed percentage.
- * Working the ratio out in one place is what keeps a donut, a bar and a
- * portfolio row telling the same story about one number.
+ * They are written as **inline styles**, not Tailwind classes. Tailwind only
+ * emits an arbitrary value like `bg-[#3d8b85]` if its content scanner saw that
+ * exact string in a file it was watching; a stale cache or a partial copy drops
+ * the rule silently and the card renders with no background at all. This screen
+ * has to be exact on machines we do not control, so nothing about it depends on
+ * a build step noticing it.
+ *
+ * Every figure is an attainment — actual against target — so the primitives
+ * take both rather than a pre-computed percentage.
  */
 
 import type { CSSProperties, ReactNode } from "react";
 
-/** Sampled from the reference. */
-export const T = {
-  page: "#eaf2f0",
-  ink: "#123734",
-  body: "#4a5f5d",
-  muted: "#7e918f",
-  faint: "#9aacaa",
+/** Straight from the design file. */
+export const D = {
+  page: "#e9f1f0",
+  ink: "#22302f",
+  body: "#3c4d4b",
+  muted: "#5b6d6b",
+  axis: "#8fa2a0",
+  monthLabel: "#7e918f",
 
-  attendance: "#3d8b85",
-  attendanceDark: "#2c6f6a",
-  mtd: "#4f9c99",
-  ytd: "#72b3ae",
+  cardBg: "#fbfdfd",
+  cardBorder: "#dceae8",
+  cardRadius: 12,
 
-  ring: "#3f8f8a",
-  ringDeep: "#2f7d78",
-  amber: "#dda63f",
-  red: "#c9483c",
+  teal: "#3f8f8a",
+  tealDeep: "#2f7d78",
+  tealDark: "#1f5c58",
+  tealLight: "#4f9c99",
+  amber: "#e0b44f",
+  red: "#c0574a",
 
-  track: "#e4efed",
-  border: "#e6f0ee",
-  divider: "#f0f6f5",
-  softCard: "#f8fbfb",
-  white: "#ffffff",
+  donutTrack: "#e6f1f0",
+  targetTrack: "#e0eeec",
+  rowDivider: "#f0f6f5",
+
+  attendanceBg: "linear-gradient(135deg,#2f7d78 0%,#3f8f8a 100%)",
+  mtdBg: "linear-gradient(135deg,#4f9c99 0%,#5aa9a5 100%)",
+  ytdBg: "linear-gradient(135deg,#5fa7ab 0%,#6fb4b6 100%)",
+  cardShadow: "0 8px 22px rgba(31,92,88,0.16)",
+  gaugeShadow: "0 8px 22px rgba(31,92,88,0.14)",
+
+  /** The series colours the KPI-YTD chart and its legend share. */
+  series: ["#3f8f8a", "#1f4f4c", "#8cc3bf"] as const,
+  /** Per-metric ring colour once the target is met. */
+  kpiOnTarget: ["#3f8f8a", "#3f8f8a", "#4f9c99"] as const,
+
+  chartHeight: 184,
+  /** The chart's y-axis is fixed at 0 / 500 / 1000 in the design. */
+  chartMax: 1000,
 } as const;
 
-/** On or over target, close to it, or behind — one rule, not a per-call choice. */
-export function toneFor(ratio: number): string {
-  if (ratio >= 1) return T.ring;
-  if (ratio >= 0.7) return T.amber;
-  return T.red;
+/** `dash` in the design: the stroke-dasharray for a given percentage. */
+export function dashArray(percent: number, radius: number): string {
+  const circumference = 2 * Math.PI * radius;
+  const shown = Math.max(0, Math.min(1, percent / 100)) * circumference;
+  return `${shown} ${circumference}`;
 }
 
-const card: CSSProperties = {
-  background: T.white,
-  border: `1px solid ${T.border}`,
-  borderRadius: 18,
-  display: "flex",
-  flexDirection: "column",
+const cardBase: CSSProperties = {
+  background: D.cardBg,
+  border: `1px solid ${D.cardBorder}`,
+  borderRadius: D.cardRadius,
+  minWidth: 0,
 };
 
-/** The teal rounded-square icon badge heading every card in the design. */
+/** The 32px teal rounded square that heads every card. */
 export function CardIcon({ children }: { children: ReactNode }) {
   return (
     <span
       style={{
-        display: "inline-flex",
+        width: 32,
+        height: 32,
+        borderRadius: 9,
+        background: D.teal,
+        display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        width: 38,
-        height: 38,
         flexShrink: 0,
-        borderRadius: 11,
-        background: T.ring,
-        color: T.white,
       }}
     >
       {children}
     </span>
   );
 }
+
+/** The design's own icon paths, so the glyphs match rather than approximate. */
+export const TrendIcon = (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 17l6-6 4 3 8-8M15 6h6v6" />
+  </svg>
+);
+
+export const TargetIcon = (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2">
+    <circle cx="12" cy="12" r="8.5" />
+    <circle cx="12" cy="12" r="3.6" />
+  </svg>
+);
+
+export const BriefcaseIcon = (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round">
+    <rect x="3" y="7.5" width="18" height="12.5" rx="2" />
+    <path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3 13h18" />
+  </svg>
+);
 
 export function SectionCard({
   icon,
   title,
   actions,
   children,
-  style,
+  padding,
+  headerGap = 18,
 }: {
-  icon?: ReactNode;
+  icon: ReactNode;
   title: string;
   actions?: ReactNode;
   children: ReactNode;
-  style?: CSSProperties;
+  /** The design gives each card its own bottom padding. */
+  padding: string;
+  headerGap?: number;
 }) {
   return (
-    <section style={{ ...card, ...style }}>
-      <header
+    <div style={{ ...cardBase, padding }}>
+      <div
         style={{
           display: "flex",
-          flexWrap: "wrap",
           alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          padding: "20px 22px 4px",
+          justifyContent: actions ? "space-between" : "flex-start",
+          gap: actions ? 16 : 11,
+          marginBottom: headerGap,
+          flexWrap: actions ? "wrap" : "nowrap",
+          minWidth: 0,
         }}
       >
-        <span style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-          {icon && <CardIcon>{icon}</CardIcon>}
-          <h2
+        <span style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+          <CardIcon>{icon}</CardIcon>
+          <span
             style={{
-              margin: 0,
-              fontSize: 19,
-              fontWeight: 600,
+              fontSize: 16,
+              fontWeight: 700,
               letterSpacing: "-0.2px",
-              color: T.ink,
+              color: D.ink,
               whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
             }}
           >
             {title}
-          </h2>
-        </span>
-        {actions && (
-          <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
-            {actions}
           </span>
-        )}
-      </header>
-      <div style={{ flex: 1, minHeight: 0, padding: "14px 22px 22px" }}>{children}</div>
-    </section>
+        </span>
+        {actions}
+      </div>
+      {children}
+    </div>
   );
 }
 
 /**
- * An attainment ring.
+ * A ring.
  *
- * The arc is clamped to one full circle, but the printed number is not: 310%
- * reads 310% over a complete ring. A ring that wrapped twice would be
- * indistinguishable from 100%, and one that rescaled to fit would make every
- * other donut on the page mean something different.
+ * The arc is clamped to one full circle but the printed number is not, so 310%
+ * reads 310% over a complete ring — the design does exactly this (its Connects
+ * gauge carries `pct: 100, value: "310%"`). A ring that wrapped twice would be
+ * indistinguishable from 100%.
  */
-export function Donut({
-  actual,
-  target,
+export function Ring({
+  percent,
   label,
-  size = 116,
-  thickness = 13,
   color,
-  trackColor = T.track,
-  decimals = 0,
-  valueSize = 22,
-  valueColor,
+  trackColor,
+  viewBox,
+  radius,
+  strokeWidth,
+  maxWidth,
+  valueSize = 17,
+  valueColor = D.ink,
 }: {
-  actual: number;
-  target: number;
-  label?: string;
-  size?: number;
-  thickness?: number;
-  color?: string;
-  trackColor?: string;
-  decimals?: number;
+  percent: number;
+  label: string;
+  color: string;
+  trackColor: string;
+  viewBox: number;
+  radius: number;
+  strokeWidth: number;
+  maxWidth: number;
   valueSize?: number;
   valueColor?: string;
 }) {
-  const ratio = target > 0 ? actual / target : 0;
-  const shown = Math.min(Math.max(ratio, 0), 1);
-  const radius = (size - thickness) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const stroke = color ?? toneFor(ratio);
-  const text = `${(ratio * 100).toFixed(decimals)}%`;
+  const centre = viewBox / 2;
 
   return (
-    <figure
-      style={{
-        margin: 0,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: 12,
-      }}
-    >
-      <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
-        <svg
-          width={size}
-          height={size}
-          viewBox={`0 0 ${size} ${size}`}
-          role="img"
-          aria-label={`${label ?? "Attainment"}: ${text} of target — ${actual.toLocaleString()} of ${target.toLocaleString()}`}
-        >
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke={trackColor}
-            strokeWidth={thickness}
-          />
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke={stroke}
-            strokeWidth={thickness}
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={circumference * (1 - shown)}
-            transform={`rotate(-90 ${size / 2} ${size / 2})`}
-            style={{ transition: "stroke-dashoffset 600ms ease-out" }}
-          />
-        </svg>
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            pointerEvents: "none",
-          }}
-        >
-          <span
-            title={`${actual.toLocaleString()} of ${target.toLocaleString()}`}
-            style={{
-              fontSize: valueSize,
-              lineHeight: 1,
-              fontWeight: 700,
-              fontVariantNumeric: "tabular-nums",
-              color: valueColor ?? T.ink,
-            }}
-          >
-            {text}
-          </span>
-        </div>
+    <div style={{ position: "relative", width: "100%", maxWidth, aspectRatio: "1" }}>
+      <svg width="100%" height="100%" viewBox={`0 0 ${viewBox} ${viewBox}`} style={{ display: "block" }}>
+        <circle cx={centre} cy={centre} r={radius} fill="none" stroke={trackColor} strokeWidth={strokeWidth} />
+        <circle
+          cx={centre}
+          cy={centre}
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={dashArray(percent, radius)}
+          transform={`rotate(-90 ${centre} ${centre})`}
+          style={{ transition: "stroke-dasharray 600ms ease-out" }}
+        />
+      </svg>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: valueSize,
+          fontWeight: 700,
+          letterSpacing: "-0.5px",
+          color: valueColor,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {label}
       </div>
-      {label && (
-        <figcaption style={{ fontSize: 15, color: T.ink, textAlign: "center" }}>{label}</figcaption>
-      )}
-    </figure>
+    </div>
   );
 }
 
-export interface Series {
-  key: string;
+/** The KPI-YTD legend: a 14x4 swatch and a label per series. */
+export function ChartLegend({ items }: { items: { label: string; color: string }[] }) {
+  return (
+    <>
+      {items.map((item) => (
+        <span
+          key={item.label}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 7,
+            fontSize: 12.5,
+            fontWeight: 500,
+            color: D.muted,
+          }}
+        >
+          <span style={{ width: 14, height: 4, borderRadius: 2, background: item.color }} />
+          <span>{item.label}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
+export interface MonthBars {
   label: string;
-  color: string;
-  /** One value per month, January first. */
+  /** One value per series, in `D.series` order. */
   values: number[];
 }
 
 /**
- * The grouped monthly chart: one cluster per month, one bar per series.
+ * The twelve-month grouped chart.
  *
- * The y-axis rounds to a "nice" ceiling so gridlines read 0 / 500 / 1000 like
- * the design rather than 0 / 313 / 626, and reserves headroom so the topmost
- * label is not clipped by the plot's own edge.
+ * Bars are scaled against a fixed 1000 ceiling with fixed 1000/500/0 gridlines,
+ * exactly as the design does — not against the data's own peak. A chart that
+ * rescaled itself each month would make two months impossible to compare.
  */
-export function GroupedBarChart({
-  series,
-  monthLabels,
-  height = 300,
-}: {
-  series: Series[];
-  monthLabels: string[];
-  height?: number;
-}) {
-  const peak = Math.max(1, ...series.flatMap((s) => s.values));
-  const top = niceCeiling(peak);
-  const plot = height - 30;
-  const usable = plot - 16;
-  const gridlines = [0, 0.5, 1];
-
+export function MonthChart({ months }: { months: MonthBars[] }) {
   return (
-    <div style={{ overflowX: "auto" }}>
-      <div style={{ minWidth: 600 }}>
-        <div style={{ display: "flex", height: plot }}>
-          <div style={{ position: "relative", width: 46, flexShrink: 0 }}>
-            {gridlines.map((fraction) => (
-              <span
-                key={fraction}
+    <div style={{ display: "grid", gridTemplateColumns: "38px 1fr", gap: 8 }}>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          height: D.chartHeight,
+          fontSize: 11.5,
+          fontWeight: 500,
+          color: D.axis,
+          textAlign: "right",
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        <span>1000</span>
+        <span>500</span>
+        <span>0</span>
+      </div>
+
+      <div style={{ minWidth: 0 }}>
+        <div
+          style={{
+            position: "relative",
+            height: D.chartHeight,
+            borderBottom: `1px solid ${D.cardBorder}`,
+          }}
+        >
+          <div style={{ position: "absolute", left: 0, right: 0, top: 0, borderTop: `1px dashed ${D.donutTrack}` }} />
+          <div style={{ position: "absolute", left: 0, right: 0, top: "50%", borderTop: `1px dashed ${D.donutTrack}` }} />
+
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "grid",
+              gridTemplateColumns: "repeat(12, 1fr)",
+              alignItems: "end",
+            }}
+          >
+            {months.map((month) => (
+              <div
+                key={month.label}
                 style={{
-                  position: "absolute",
-                  right: 10,
-                  bottom: fraction * usable,
-                  transform: "translateY(50%)",
-                  fontSize: 13,
-                  fontVariantNumeric: "tabular-nums",
-                  color: T.faint,
+                  display: "flex",
+                  alignItems: "flex-end",
+                  justifyContent: "center",
+                  gap: 3,
+                  height: "100%",
                 }}
               >
-                {formatAxis(top * fraction)}
-              </span>
+                {month.values.map((value, index) => {
+                  const height = Math.max(
+                    value > 0 ? 3 : 1,
+                    Math.round((Math.min(value, D.chartMax) / D.chartMax) * D.chartHeight)
+                  );
+                  return (
+                    <div
+                      key={index}
+                      title={`${month.label} · ${value.toLocaleString()}`}
+                      style={{
+                        width: 7,
+                        height,
+                        borderRadius: "3px 3px 0 0",
+                        background: value > 0 ? D.series[index] : D.donutTrack,
+                        transition: "height 600ms ease-out",
+                      }}
+                    />
+                  );
+                })}
+              </div>
             ))}
-          </div>
-
-          <div style={{ position: "relative", flex: 1 }}>
-            {gridlines.map((fraction) => (
-              <span
-                key={fraction}
-                aria-hidden
-                style={{
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  bottom: fraction * usable,
-                  borderTop: `1px dashed ${T.track}`,
-                }}
-              />
-            ))}
-
-            <div
-              style={{
-                position: "absolute",
-                inset: 0,
-                display: "flex",
-                alignItems: "flex-end",
-                gap: 4,
-              }}
-            >
-              {monthLabels.map((month, index) => (
-                <div
-                  key={month}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    height: "100%",
-                    display: "flex",
-                    alignItems: "flex-end",
-                    justifyContent: "center",
-                    gap: 3,
-                  }}
-                >
-                  {series.map((s) => {
-                    const value = s.values[index] ?? 0;
-                    return (
-                      <div
-                        key={s.key}
-                        title={`${month} · ${s.label}: ${value.toLocaleString()}`}
-                        style={{
-                          width: "100%",
-                          maxWidth: 9,
-                          height: Math.max(
-                            Math.round((value / top) * usable),
-                            value > 0 ? 3 : 0
-                          ),
-                          borderRadius: "3px 3px 0 0",
-                          background: s.color,
-                          transition: "height 600ms ease-out",
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
           </div>
         </div>
 
-        <div style={{ display: "flex" }}>
-          <span style={{ width: 46, flexShrink: 0 }} />
-          <div style={{ display: "flex", flex: 1, gap: 4, paddingTop: 8 }}>
-            {monthLabels.map((month) => (
-              <span
-                key={month}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  textAlign: "center",
-                  fontSize: 13,
-                  color: T.muted,
-                }}
-              >
-                {month}
-              </span>
-            ))}
-          </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(12, 1fr)",
+            marginTop: 8,
+            fontSize: 11.5,
+            fontWeight: 500,
+            color: D.monthLabel,
+            textAlign: "center",
+          }}
+        >
+          {months.map((month) => (
+            <span key={month.label}>{month.label}</span>
+          ))}
         </div>
       </div>
     </div>
   );
 }
 
-/** A rounded axis maximum, so gridlines read 500 / 1000 rather than 313 / 626. */
-function niceCeiling(value: number): number {
-  if (value <= 0) return 1;
-  const magnitude = 10 ** Math.floor(Math.log10(value));
-  for (const step of [1, 2, 2.5, 5, 10]) {
-    const candidate = step * magnitude;
-    if (candidate >= value) return candidate;
-  }
-  return 10 * magnitude;
-}
-
-function formatAxis(value: number): string {
-  if (value >= 1_000_000) return `${Math.round(value / 100_000) / 10}M`;
-  if (value >= 10_000) return `${Math.round(value / 1_000)}k`;
-  return String(Math.round(value));
-}
-
-export function ChartLegend({ series }: { series: Series[] }) {
-  return (
-    <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 20px" }}>
-      {series.map((s) => (
-        <span
-          key={s.key}
-          style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: T.body }}
-        >
-          <span
-            aria-hidden
-            style={{ width: 18, height: 4, borderRadius: 999, background: s.color }}
-          />
-          {s.label}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/** A portfolio row: letter badge, name, share bar, amount. */
+/**
+ * A portfolio row.
+ *
+ * The bar is scaled against the **largest** category, not the total — the
+ * design does this so the biggest line always fills the track and the others
+ * read as a proportion of it. Scaling to the total would leave every bar short
+ * and the comparison harder to read.
+ */
 export function PortfolioRow({
   label,
-  value,
-  total,
-  tint,
+  amount,
+  max,
   formatValue,
-  last = false,
 }: {
   label: string;
-  value: number;
-  total: number;
-  tint: string;
+  amount: number;
+  max: number;
   formatValue: (value: number) => string;
-  last?: boolean;
 }) {
-  const share = total > 0 ? value / total : 0;
+  const filled = amount > 0;
+  const width = Math.max(filled ? 4 : 0, Math.round((amount / (max || 1)) * 100));
 
   return (
     <div
       style={{
-        display: "flex",
+        display: "grid",
+        gridTemplateColumns: "34px minmax(120px,0.7fr) minmax(0,1.5fr) auto",
         alignItems: "center",
         gap: 16,
-        padding: "14px 0",
-        borderBottom: last ? "none" : `1px solid ${T.divider}`,
+        padding: "15px 2px",
+        borderBottom: `1px solid ${D.rowDivider}`,
       }}
     >
       <span
         aria-hidden
         style={{
-          display: "inline-flex",
+          width: 34,
+          height: 34,
+          borderRadius: 9,
+          display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          width: 36,
-          height: 36,
-          flexShrink: 0,
-          borderRadius: 999,
-          background: tint,
-          color: T.white,
           fontSize: 14,
-          fontWeight: 600,
+          fontWeight: 700,
+          color: "#fff",
+          background: filled ? D.teal : "#a9cfcc",
         }}
       >
         {label.charAt(0)}
       </span>
 
-      <span
-        style={{
-          width: 104,
-          flexShrink: 0,
-          fontSize: 15,
-          color: T.ink,
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-        }}
-      >
+      <span style={{ fontSize: 14.5, fontWeight: 600, letterSpacing: "-0.2px", color: D.ink }}>
         {label}
       </span>
 
-      <span
-        style={{
-          flex: 1,
-          minWidth: 40,
-          height: 5,
-          borderRadius: 999,
-          background: T.track,
-          overflow: "hidden",
-        }}
-      >
-        <span
+      <div style={{ height: 7, borderRadius: 4, background: D.donutTrack, overflow: "hidden" }}>
+        <div
           style={{
-            display: "block",
             height: "100%",
-            width: `${Math.max(share * 100, value > 0 ? 2 : 0)}%`,
-            borderRadius: 999,
-            background: T.ring,
+            borderRadius: 4,
+            width: `${width}%`,
+            background: filled ? "linear-gradient(90deg,#3f8f8a,#5fb3ae)" : "transparent",
             transition: "width 600ms ease-out",
           }}
         />
-      </span>
+      </div>
 
       <span
         style={{
-          flexShrink: 0,
-          textAlign: "right",
-          fontSize: 15,
-          fontWeight: 600,
+          fontSize: 14,
+          fontWeight: 700,
+          letterSpacing: "-0.2px",
+          color: D.tealDeep,
           fontVariantNumeric: "tabular-nums",
-          color: T.ringDeep,
+          whiteSpace: "nowrap",
+          textAlign: "right",
         }}
       >
-        {formatValue(value)}
+        {formatValue(amount)}
       </span>
-    </div>
-  );
-}
-
-export function EmptyNote({ children }: { children: ReactNode }) {
-  return (
-    <div
-      style={{
-        borderRadius: 12,
-        border: `1px dashed #cfe2e0`,
-        background: T.softCard,
-        padding: "32px 20px",
-        textAlign: "center",
-        fontSize: 13,
-        color: T.faint,
-      }}
-    >
-      {children}
     </div>
   );
 }

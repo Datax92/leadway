@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Poppins } from "next/font/google";
+import { Poppins, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 import { DemoBanner } from "@/components/DemoBanner";
@@ -15,6 +15,17 @@ const jakarta = Poppins({
   display: "swap",
 });
 
+// The Day End Dashboard design file specifies Plus Jakarta Sans, while the
+// Leads design file specifies Poppins. Both are authoritative for their own
+// screens, so this is exposed as a second variable and applied only by the
+// dashboard rather than replacing the app-wide face.
+const dashboardFont = Plus_Jakarta_Sans({
+  variable: "--font-dashboard",
+  weight: ["400", "500", "600", "700", "800"],
+  subsets: ["latin"],
+  display: "swap",
+});
+
 export const metadata: Metadata = {
   title: "CRM System",
   description: "Lead Management & CRM Platform",
@@ -24,7 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${jakarta.variable} h-full antialiased`}
+      className={`${jakarta.variable} ${dashboardFont.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col bg-background text-foreground" suppressHydrationWarning>
