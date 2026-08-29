@@ -256,29 +256,53 @@ export function useMyDeals(uid: string | undefined, range: DateRange) {
   return { deals: dealsInRange, totals, loading: IS_DEMO ? false : Boolean(uid) && current === null };
 }
 
-/** Unread admin alerts (FR-19). */
-/** Unread admin alerts (FR-19) & Employee notifications. */
+/**
+ * Unread alerts for whoever is signed in — admin red flags and stale-lead
+ * warnings (FR-19), an employee's own assignment and accept-window alerts
+ * (BR-7 / BR-9).
+ *
+ * **The query is scoped to the reader, not filtered afterwards.** An earlier
+ * version read the whole unread collection and narrowed it in JavaScript, to
+ * avoid adding composite indexes. That cannot work: Firestore evaluates a list
+ * query against the Security Rules *before* running it, and rejects the whole
+ * query unless the constraints prove every document it could return is
+ * readable. With no `targetUid` / `targetRole` constraint there is no such
+ * proof, so an employee's bell threw `Missing or insufficient permissions` and
+ * silently showed nothing. (An admin was unaffected — their rule passes for
+ * every document, so the unconstrained query was provable for them, which is
+ * why this only ever broke on one side.)
+ *
+ * Scoping the query also closes a leak the client-side filter had: matching on
+ * `targetRole === 'employee'` meant every employee saw every *other*
+ * employee's alerts. Employee notifications always carry `targetUid`, so
+ * filtering on that alone loses nothing and shows each person only their own.
+ */
 export function useNotifications(uid: string | undefined, role: string | undefined, enabled = true) {
   const [notifications, setNotifications] = useState<AppNotification[] | null>(null);
   const demoState = useDemoState();
 
+  // The subscription depends on who is reading, so it is keyed on that rather
+  // than on `enabled` alone — the old dependency list never re-subscribed when
+  // the uid or role arrived after auth resolved.
+  const isAdmin = role === 'admin';
+  const scopeKey = !enabled || !role || (!isAdmin && !uid) ? 'idle' : isAdmin ? 'admin' : `employee:${uid}`;
+
   useEffect(() => {
-    if (IS_DEMO || !enabled) return;
+    if (IS_DEMO || scopeKey === 'idle') return;
 
     const unsubscribe = onSnapshot(
       query(
         collection(db, 'notifications'),
+        // Admins read the alerts addressed to the role; an employee reads the
+        // ones addressed to them by uid. Both mirror a clause in the rule, so
+        // both are provable.
+        scopeKey === 'admin' ? where('targetRole', '==', 'admin') : where('targetUid', '==', uid),
         where('readAt', '==', null),
         orderBy('createdAt', 'desc'),
         limit(100)
       ),
       (snap) => {
-        const all = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as AppNotification[];
-        // Filter locally to avoid requiring composite indexes for targetRole/targetUid
-        const filtered = all.filter(n => 
-          (n.targetRole === role) || (n.targetUid && n.targetUid === uid)
-        );
-        setNotifications(filtered);
+        setNotifications(snap.docs.map((d) => ({ id: d.id, ...d.data() })) as AppNotification[]);
       },
       (err) => {
         console.error('[useNotifications]', err);
@@ -287,10 +311,24 @@ export function useNotifications(uid: string | undefined, role: string | undefin
     );
 
     return () => unsubscribe();
-  }, [enabled]);
+    // `uid` and `role` are both encoded in `scopeKey`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey]);
 
   if (IS_DEMO) {
-    return { notifications: enabled ? demoState.notifications : [], loading: false };
+    // Scoped exactly as the live query is — admin by role, employee by uid.
+    // An `|| targetRole === role` here would show one employee another's
+    // alerts, which is the leak the live rule now forbids; the demo must not
+    // demonstrate behaviour the product does not have.
+    return {
+      notifications:
+        enabled && role
+          ? demoState.notifications.filter((n) =>
+              isAdmin ? n.targetRole === 'admin' : n.targetUid === uid
+            )
+          : [],
+      loading: false,
+    };
   }
 
   return {

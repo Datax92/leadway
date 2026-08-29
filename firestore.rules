@@ -117,12 +117,20 @@ service cloud.firestore {
     }
 
     // Admin alerts: red flags, missed acceptances, stale leads (FR-19).
-    // Employees also see notifications addressed to their role/uid (BR-7/BR-9
-    // "you've been assigned" and "10-minute window" alerts) — scoped per-doc so
-    // a list query only ever returns docs meant for that reader.
+    // Employees see the alerts addressed to them by uid (BR-7/BR-9 "you've
+    // been assigned" and accept-window alerts).
+    //
+    // Addressed **by uid only**. The previous version also allowed any
+    // employee to read any doc with `targetRole == 'employee'`, which let one
+    // employee read another's alerts — including the lead names in them. Every
+    // employee notification the server writes carries `targetUid`, so nothing
+    // is lost by dropping that clause.
+    //
+    // A list query must prove it can only return readable documents, so the
+    // client query has to carry the matching `where` — see `useNotifications`.
     match /notifications/{notificationId} {
       allow read: if isAdmin()
-        || (isEmployee() && (resource.data.targetRole == 'employee' || resource.data.targetUid == request.auth.uid));
+        || (isEmployee() && resource.data.targetUid == request.auth.uid);
       allow write: if false;
     }
 

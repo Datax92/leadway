@@ -539,11 +539,13 @@ function TemperatureControl({
           );
         })}
       </div>
-      {/* The rule, spelled out. Hidden on narrow panes where the tooltip and
-          the screen-reader text still carry it. */}
+      {/* The rule, spelled out. "No progress" rather than "no reply": the app
+          cannot see whether a client answered, only whether the rep moved the
+          stage. Hidden on narrow panes where the tooltip and the
+          screen-reader text still carry it. */}
       <span className="hidden text-[11.5px] text-[#9aacaa] xl:inline">
         {value === null && !manual
-          ? `Cold after ${COLD_FOLLOW_UP_THRESHOLD} unanswered follow-ups`
+          ? `Cold after ${COLD_FOLLOW_UP_THRESHOLD} follow-ups with no progress`
           : explainTemperature(lead)}
       </span>
       <span className="sr-only">{explainTemperature(lead)}</span>

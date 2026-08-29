@@ -751,7 +751,7 @@ than an effect that seeds state.
 | | rule |
 |---|---|
 | **Hot** | stage is Interested or Negotiation — the closing stages |
-| **Cold** | **10** follow-ups (`COLD_FOLLOW_UP_THRESHOLD`) with no response and no deal |
+| **Cold** | **10** follow-ups (`COLD_FOLLOW_UP_THRESHOLD`) without the stage reaching Interested |
 | neither | anything else; most leads are simply being worked |
 
 Deriving rather than denormalising means the tenth follow-up turns a lead cold
@@ -802,3 +802,50 @@ so the Cold filter has its archetype to show.
   Negotiation and Interested leads, Cold returned only the 12-follow-up one;
   pinning a Negotiation lead Cold moved it into the Cold filter. No horizontal
   overflow, zero console errors.
+
+### 2026-08-29 — Notification bell fixed (employee `permission-denied`) + wording
+
+**Reported:** `[useNotifications] FirebaseError: Missing or insufficient
+permissions` from `useFinancials.ts:284`.
+
+**Cause.** The hook read the *whole* unread `notifications` collection and
+narrowed it in JavaScript — the code even said so: "Filter locally to avoid
+requiring composite indexes for targetRole/targetUid". That cannot work.
+Firestore checks a **list** query against the rules *before* running it and
+rejects the whole query unless the query's own constraints prove every document
+it could return is readable. With no `targetUid` / `targetRole` constraint there
+is no such proof, so an employee's bell was denied outright and showed nothing.
+An admin was unaffected — `isAdmin()` passes for every document, so the
+unconstrained query *was* provable for them, which is why this only ever broke
+on one side and went unnoticed.
+
+**Fix.** The query is scoped to the reader, mirroring a clause of the rule:
+admins `where('targetRole','==','admin')`, employees
+`where('targetUid','==',uid)`. Two composite indexes added
+(`targetRole|readAt|createdAt`, `targetUid|readAt|createdAt`) — the indexes the
+original comment was avoiding, which is what made the shortcut look attractive.
+The effect's dependency list was also wrong (`[enabled]` only), so it never
+re-subscribed when uid/role arrived after auth resolved; it is now keyed on the
+reader.
+
+**Security fix in the same place.** The rule allowed any employee to read any
+document with `targetRole == 'employee'`, so one employee could read another's
+alerts and the lead names inside them. Every employee notification the server
+writes also carries `targetUid`, so that clause is dropped: an employee now
+reads only what is addressed to them. **Requires `npm run deploy:rules`.**
+Demo mode was scoped identically — it was demonstrating the leak.
+
+**Wording.** The Hot/Cold hint read "Cold after 10 unanswered follow-ups", which
+claims knowledge the app does not have: there is no telephony or inbox
+integration, so nothing can observe whether a client answered. The only
+response signal is the one the rep already gives — moving the pipeline stage.
+Copy now says "Cold after 10 follow-ups with no progress", and the explanation
+names the actual test: "12 follow-ups and the stage never reached Interested".
+A unit test asserts the string never says "unanswered" or "no response" again.
+
+- **Validation**: `typecheck` 0 errors, `test` 118/118, `eslint src` unchanged
+  at 7 pre-existing errors (one warning fewer — the bad dependency list).
+  Verified in Chromium across three demo sign-ins: admin sees the two admin
+  alerts, Ayesha sees only her own assignment alert, Bilal sees none, zero
+  console errors. The rules and index changes cannot be exercised without a
+  live project — deploy and confirm the bell on a real employee account.

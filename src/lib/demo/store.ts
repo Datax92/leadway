@@ -378,8 +378,11 @@ function seed(): DemoState {
   ];
 
   const notifications: AppNotification[] = [
-    { id: 'n1', type: 'RED_FLAG', leadId: 'lead_1007', payload: { message: 'Kamran Butt was not accepted within 5 minutes.' }, createdAt: hoursAgo(2), readAt: null },
-    { id: 'n2', type: 'NO_FOLLOWUP', leadId: 'lead_1007', payload: { message: 'No follow-up logged on Kamran Butt for over 24 hours.' }, createdAt: hoursAgo(1), readAt: null },
+    // `targetRole` is not decoration: the bell scopes by it, exactly as the
+    // real query does, so the demo cannot show an employee an admin's alerts.
+    { id: 'n1', type: 'RED_FLAG', leadId: 'lead_1007', targetRole: 'admin', payload: { message: 'Kamran Butt was not accepted within 5 minutes.' }, createdAt: hoursAgo(2), readAt: null },
+    { id: 'n2', type: 'NO_FOLLOWUP', leadId: 'lead_1007', targetRole: 'admin', payload: { message: 'No follow-up logged on Kamran Butt for over 24 hours.' }, createdAt: hoursAgo(1), readAt: null },
+    { id: 'n3', type: 'NEW_LEAD_ASSIGNED', leadId: 'lead_1003', targetRole: 'employee', targetUid: 'demo-emp-1', payload: { message: 'Imran Qureshi has been assigned to you. Accept within 5 minutes.' }, createdAt: hoursAgo(0.05), readAt: null },
   ];
 
   const receivables: ReceivableRecord[] = [

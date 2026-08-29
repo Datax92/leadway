@@ -21,7 +21,7 @@ describe('the cold rule', () => {
     assert.equal(COLD_FOLLOW_UP_THRESHOLD, 10);
   });
 
-  test('nine unanswered follow-ups is not yet cold', () => {
+  test('nine follow-ups is not yet cold', () => {
     assert.equal(autoTemperature(lead({ followUpCount: 9 })), null);
   });
 
@@ -33,11 +33,11 @@ describe('the cold rule', () => {
     assert.equal(autoTemperature(lead({ followUpCount: 40 })), 'COLD');
   });
 
-  test('no response after ten follow-ups is cold', () => {
+  test('an explicit No Response stage past the threshold is cold', () => {
     assert.equal(autoTemperature(lead({ status: 'NO_RESPONSE', followUpCount: 12 })), 'COLD');
   });
 
-  test('a lead that responded is never cold, however many calls it took', () => {
+  test('a lead that progressed is never cold, however many calls it took', () => {
     // Fifteen calls that ended in a negotiation is the opposite of a dead
     // lead — the count alone must not condemn it.
     assert.equal(autoTemperature(lead({ status: 'NEGOTIATION', followUpCount: 15 })), 'HOT');
@@ -130,12 +130,16 @@ describe('the filter predicates', () => {
 
 describe('the explanation shown to the user', () => {
   test('counts down to the cold threshold', () => {
-    assert.match(explainTemperature(lead({ followUpCount: 9 })), /1 more unanswered follow-up\b/);
-    assert.match(explainTemperature(lead({ followUpCount: 8 })), /2 more unanswered follow-ups/);
+    assert.match(explainTemperature(lead({ followUpCount: 9 })), /1 more follow-up unless/);
+    assert.match(explainTemperature(lead({ followUpCount: 8 })), /2 more follow-ups unless/);
   });
 
-  test('says why a cold lead is cold', () => {
-    assert.match(explainTemperature(lead({ followUpCount: 11 })), /11 follow-ups/);
+  test('says why a cold lead is cold, in terms the app can actually observe', () => {
+    const text = explainTemperature(lead({ followUpCount: 11 }));
+    assert.match(text, /11 follow-ups/);
+    // Never claims to know what the client did — only what the stage says.
+    assert.match(text, /stage never reached Interested/);
+    assert.doesNotMatch(text, /unanswered|no response/i);
   });
 
   test('distinguishes a pin from the rule', () => {

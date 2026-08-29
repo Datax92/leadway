@@ -22,11 +22,19 @@ import type { LeadStatus } from './leadStatus';
 export type LeadTemperature = 'HOT' | 'COLD';
 
 /**
- * Follow-ups after which an unresponsive lead is written off as cold.
+ * Follow-ups after which a lead that has not progressed is written off as cold.
  *
  * Ten was the owner's figure. It is deliberately a constant rather than a
  * literal in the predicate: when the number moves, the chip counts, the row
  * pills and the explanatory copy all move with it.
+ *
+ * **What "no response" actually means here.** The system has no way to know
+ * whether a client picked up, replied, or was interested — there is no
+ * telephony or inbox integration, and a follow-up note is free text. The only
+ * signal that a lead responded is the one the rep already gives it: moving the
+ * pipeline stage. So the rule reads the *stage*, not the conversation — ten
+ * follow-ups and the lead is still parked below Interested means ten attempts
+ * that produced nothing the rep thought worth advancing for.
  */
 export const COLD_FOLLOW_UP_THRESHOLD = 10;
 
@@ -37,11 +45,11 @@ export const COLD_FOLLOW_UP_THRESHOLD = 10;
 export const HOT_STATUSES: LeadStatus[] = ['INTERESTED', 'NEGOTIATION'];
 
 /**
- * Stages that prove the lead *did* respond, so no number of follow-ups makes
+ * Stages that show the lead *did* engage, so no number of follow-ups makes
  * them cold. Someone you have called fifteen times who is now negotiating is
  * the opposite of a dead lead.
  */
-const RESPONSIVE_STATUSES: LeadStatus[] = ['INTERESTED', 'NEGOTIATION', 'CLOSED_WON'];
+const PROGRESSED_STATUSES: LeadStatus[] = ['INTERESTED', 'NEGOTIATION', 'CLOSED_WON'];
 
 /** Finished. A closed lead is history and carries no temperature either way. */
 const CLOSED_STATUSES: LeadStatus[] = ['CLOSED_WON', 'CLOSED_LOST', 'NOT_INTERESTED'];
@@ -78,7 +86,7 @@ export function autoTemperature(lead: TemperatureInput): LeadTemperature | null 
   if (has(HOT_STATUSES, lead.status)) return 'HOT';
 
   const followUps = lead.followUpCount ?? 0;
-  if (followUps >= COLD_FOLLOW_UP_THRESHOLD && !has(RESPONSIVE_STATUSES, lead.status)) {
+  if (followUps >= COLD_FOLLOW_UP_THRESHOLD && !has(PROGRESSED_STATUSES, lead.status)) {
     return 'COLD';
   }
 
@@ -129,11 +137,11 @@ export function explainTemperature(lead: TemperatureInput): string {
 
   if (value === 'HOT') return 'Automatically hot — the lead is at a closing stage.';
   if (value === 'COLD') {
-    return `Automatically cold — ${lead.followUpCount ?? 0} follow-ups with no response and no deal.`;
+    return `Automatically cold — ${lead.followUpCount ?? 0} follow-ups and the stage never reached Interested.`;
   }
 
   const remaining = COLD_FOLLOW_UP_THRESHOLD - (lead.followUpCount ?? 0);
   return remaining > 0 && remaining <= COLD_FOLLOW_UP_THRESHOLD
-    ? `Being worked. Goes cold after ${remaining} more unanswered follow-up${remaining === 1 ? '' : 's'}.`
+    ? `Being worked. Goes cold after ${remaining} more follow-up${remaining === 1 ? '' : 's'} unless the stage moves to Interested.`
     : 'Being worked.';
 }
