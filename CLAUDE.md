@@ -849,3 +849,42 @@ A unit test asserts the string never says "unanswered" or "no response" again.
   alerts, Ayesha sees only her own assignment alert, Bilal sees none, zero
   console errors. The rules and index changes cannot be exercised without a
   live project — deploy and confirm the bell on a real employee account.
+
+### 2026-08-29 — Notification indexes: equality fields go in alphabetical order
+
+**Reported:** after deploying, `The query requires an index` on
+`notifications`, with a console link asking for
+`readAt, targetRole, createdAt`.
+
+**Cause — mine, from the previous entry.** I declared the two indexes in the
+order the `where` clauses are written in the hook
+(`targetRole, readAt, createdAt`). Firestore normalises a query's **equality**
+fields alphabetically when matching it to an index, so it was looking for
+`readAt, targetRole, createdAt` and never found it. The indexes deployed
+successfully and were simply never used — which is why this failed *after* a
+clean deploy rather than before one.
+
+**The rule, for anything added here later:** equality fields first in
+**alphabetical** order, then any range/inequality field, then the `orderBy`
+field. The other twelve indexes in the file were already correct — every one
+is a single equality plus an `orderBy`, an equality plus a range, or
+`assignedUserId, status` which happens to be alphabetical already.
+
+The two wrongly-ordered indexes are still live on the project doing nothing;
+`firebase deploy` creates but never deletes, so they need removing by hand in
+the console if the clutter matters.
+
+**Also worth knowing:** `.firebaserc` is gitignored, so `npm run deploy:rules`
+targets whatever project `firebase use` has selected. The runtime project (from
+the error token) is `leadway-crm`, while `src/lib/firebase/server.ts` still
+carries a hardcoded fallback of `leadway-496cd` for when
+`FIREBASE_PROJECT_ID` / `NEXT_PUBLIC_FIREBASE_PROJECT_ID` are unset — a silent
+wrong-project failure waiting to happen. Flagged, not changed: it affects
+deployment config rather than this bug.
+
+- **Validation**: `typecheck` 0 errors, `test` 118/118, `eslint src` unchanged
+  at 7 pre-existing errors. The index definitions were checked against the
+  console's own generated token, decoded field by field
+  (`readAt ASC, targetRole ASC, createdAt DESC, __name__ DESC`), rather than
+  reasoned about — the previous round's mistake was exactly a plausible-looking
+  guess at this.

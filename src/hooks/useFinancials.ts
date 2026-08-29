@@ -276,6 +276,14 @@ export function useMyDeals(uid: string | undefined, range: DateRange) {
  * `targetRole === 'employee'` meant every employee saw every *other*
  * employee's alerts. Employee notifications always carry `targetUid`, so
  * filtering on that alone loses nothing and shows each person only their own.
+ *
+ * **The composite indexes this needs list the equality fields alphabetically,
+ * not in the order they are written below** — `readAt, targetRole, createdAt`
+ * and `readAt, targetUid, createdAt` in `firestore.indexes.json`. Firestore
+ * normalises equality filters that way when it matches a query to an index, so
+ * an index declared in the query's own order is simply never used and the
+ * query still fails with "requires an index". Range and `orderBy` fields keep
+ * their position at the end.
  */
 export function useNotifications(uid: string | undefined, role: string | undefined, enabled = true) {
   const [notifications, setNotifications] = useState<AppNotification[] | null>(null);
