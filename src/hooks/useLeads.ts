@@ -3,6 +3,7 @@ import { collection, query, where, orderBy, limit, onSnapshot } from 'firebase/f
 import { db } from '@/lib/firebase/client';
 import { IS_DEMO, useDemoState } from '@/lib/demo/store';
 import type { LeadStatus } from '@/lib/leadStatus';
+import type { LeadTemperature } from '@/lib/leadTemperature';
 
 export type { LeadStatus };
 
@@ -46,6 +47,12 @@ export interface Lead {
   adminAssignDeadlineAt?: FirestoreTimestamp;
   acceptDeadlineAt?: FirestoreTimestamp;
   distributionMethod?: 'MANUAL' | 'AUTO' | 'AUTO_REASSIGN';
+  /**
+   * A Hot/Cold pin set by hand. Absent on almost every lead — temperature is
+   * normally derived from the stage and follow-up count on read, so this field
+   * records only the exception. See `lib/leadTemperature`.
+   */
+  temperatureOverride?: LeadTemperature | null;
   intakeWarning?: string | null;
   customFields?: Record<string, string>;
 }

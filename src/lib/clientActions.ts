@@ -4,7 +4,8 @@ import { IS_DEMO, demo, getDemoSession } from '@/lib/demo/store';
 import type { LeadStatus } from '@/lib/leadStatus';
 import type { ActionResult } from '@/lib/actionResult';
 
-import { assignLead as _assignLead, reassignLeadManual as _reassignLeadManual, acceptLead as _acceptLead, setLeadStatus as _setLeadStatus, createLead as _createLead } from '@/app/actions/leads';
+import { assignLead as _assignLead, reassignLeadManual as _reassignLeadManual, acceptLead as _acceptLead, setLeadStatus as _setLeadStatus, setLeadTemperature as _setLeadTemperature, createLead as _createLead } from '@/app/actions/leads';
+import type { LeadTemperature } from '@/lib/leadTemperature';
 import { addFollowUp as _addFollowUp } from '@/app/actions/followUps';
 import { closeDeal as _closeDeal } from '@/app/actions/closedDeals';
 import { addExpense as _addExpense } from '@/app/actions/expenses';
@@ -47,6 +48,15 @@ export async function acceptLead(token: string, leadId: string): Promise<ActionR
 export async function setLeadStatus(token: string, leadId: string, status: LeadStatus): Promise<ActionResult> {
   if (IS_DEMO) return demo.setLeadStatus(leadId, status, actor().uid);
   return _setLeadStatus(token, leadId, status);
+}
+
+export async function setLeadTemperature(
+  token: string,
+  leadId: string,
+  temperature: LeadTemperature | null
+): Promise<ActionResult> {
+  if (IS_DEMO) return demo.setLeadTemperature(leadId, temperature, actor().uid);
+  return _setLeadTemperature(token, leadId, temperature);
 }
 
 export async function createLead(

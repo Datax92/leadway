@@ -726,3 +726,79 @@ none.
   trusting a screenshot: attendance gradient `linear-gradient(135deg,
   rgb(47,125,120) 0%, rgb(63,143,138))`, radius `12px`, greeting `30px`,
   font-family `Plus Jakarta Sans`, 0 canvases, 0 overflow, 0 console errors.
+
+### 2026-08-29 — Read-state shading + Hot / Cold leads
+
+**Row shading by read state.** The lead list now has three tones on one teal
+ramp: **unopened** `#e2f0ee` (mid), **opened** `#fbfdfd` (nearly the panel's
+own white), **selected** `#c6e0dc` (deepest). Dark-to-light in that order so
+the eye lands on new work first and on the current row instantly, with
+everything already handled receding. A teal dot and screen-reader text ride
+along with the shade — colour is never the only signal.
+
+"Opened" is **per-browser, not a field on the lead** (`hooks/useOpenedLeads`).
+It is a reading state, not a business fact: it changes on every click, differs
+per person and nobody audits it. Storing it on the lead would mean a write per
+row click, a rules change letting employees write to `leads` at all, and a
+per-user map on a document five people share. Cost: a new browser or a cleared
+cache shows everything unopened again — the failure that over-reports work
+rather than hiding a lead nobody has seen. Served through
+`useSyncExternalStore` (empty server snapshot, so hydration matches) rather
+than an effect that seeds state.
+
+**Hot / Cold.** `lib/leadTemperature.ts` — derived on read, nothing stored:
+
+| | rule |
+|---|---|
+| **Hot** | stage is Interested or Negotiation — the closing stages |
+| **Cold** | **10** follow-ups (`COLD_FOLLOW_UP_THRESHOLD`) with no response and no deal |
+| neither | anything else; most leads are simply being worked |
+
+Deriving rather than denormalising means the tenth follow-up turns a lead cold
+on the next render — no sweep, no cron, and every lead that already exists is
+classified from the moment this ships. A lead that reached Interested or
+Negotiation is **never** cold however many calls it took; fifteen calls that
+ended in a negotiation is the opposite of a dead lead. Closed and unworked
+intake leads carry no temperature at all.
+
+`setLeadTemperature` writes only the **exception** — a Hot/Cold pin from the
+detail pane's three-state control (Hot / Cold / **Auto**), for the rep who has
+had a call the follow-up count knows nothing about. Clearing it deletes the
+field rather than writing `null`, so a lead back under the rule leaves no
+tombstone reading as "someone decided this". A closed lead ignores its pin,
+otherwise one pinned Hot and then lost would sit in the Hot filter forever.
+Audit event `TEMPERATURE_CHANGED`.
+
+**Chips.** Hot and Cold added after Closed on both roles — they cut across the
+pipeline rather than continuing it, so placing them among the stage chips would
+suggest a lead moves *into* Hot the way it moves into Negotiation. An active
+Hot/Cold chip wears its own colour, not the shared teal, to say which kind of
+cut is in force. `matchesLeadFilter` answers them before `bucketOf`, since a
+hot lead is also an active one.
+
+**The admin's New chip is removed**, at the owner's request. Unassigned intake
+is still first in All (the default chip, newest first), the notification bell
+still fires on it, and `?filter=new` stays a valid deep link via
+`parsableFiltersFor` — so `/admin/leads/new` and the /home tile keep working.
+`urgentFilterFor('admin')` is now `null`: the red badge marked the intake
+bucket, and moving it to a chip that does not mean "needs you" would be worse
+than having none. **The employee's Pending chip stays** — it is the 5-minute
+accept window, and hiding it would cost people leads.
+
+Colours here are inline, not Tailwind arbitrary values, for the reason recorded
+on 2026-08-29 above: a build whose scanner never saw the string renders the
+element with no background at all.
+
+**Demo seed:** `lead_1007` (Kamran Butt, No Response) chased to 12 follow-ups,
+so the Cold filter has its archetype to show.
+
+- **Validation**: `typecheck` 0 errors, `test` 118/118 (97 → 118; 21 new
+  covering the threshold boundary, responsive-lead immunity, pinned-then-closed,
+  a junk override value and never-both-temperatures), `build` 33 routes,
+  `eslint src` unchanged at 7 pre-existing errors. Verified in Chromium at
+  1500×1000 @2x against *computed* styles: unopened `rgb(226,240,238)`, opened
+  `rgb(251,253,253)`, selected `rgb(198,224,220)` with a `rgb(63,143,138)`
+  border; chips read All/Today/Active/Closed/Hot/Cold; Hot returned the
+  Negotiation and Interested leads, Cold returned only the 12-follow-up one;
+  pinning a Negotiation lead Cold moved it into the Cold filter. No horizontal
+  overflow, zero console errors.

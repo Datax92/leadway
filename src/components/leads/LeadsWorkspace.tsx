@@ -32,6 +32,9 @@ import {
   type WorkspaceRole,
 } from "@/lib/leadBuckets";
 import { initialsOf, avatarRingColor } from "@/lib/leadDisplay";
+import { leadTemperature } from "@/lib/leadTemperature";
+import { TEMPERATURE_TONES, TemperatureIcon, TemperaturePill } from "./TemperatureChrome";
+import { useOpenedLeads } from "@/hooks/useOpenedLeads";
 import { LEAD_STATUS_LABELS } from "@/lib/leadStatus";
 import { FullPageSpinner, Banner } from "@/components/admin/AdminShared";
 import { AssignModal } from "@/components/admin/AssignModal";
@@ -55,6 +58,24 @@ const CAPABILITIES = {
   admin: { canCreateLead: true, canReassign: true },
   employee: { canCreateLead: false, canReassign: false },
 } as const satisfies Record<WorkspaceRole, { canCreateLead: boolean; canReassign: boolean }>;
+
+/**
+ * Row shading by read state: a list you can skim and see what you have not
+ * looked at yet.
+ *
+ * Three tones on one teal ramp, dark to light — **selected** is the deepest so
+ * the row you are reading is unmistakable, **unopened** sits in the middle so
+ * untouched work still has weight, and **opened** recedes almost to the panel's
+ * own white. Ordering them that way means the eye lands on new work first and
+ * on the current row instantly, with everything already handled falling back.
+ *
+ * Inline, not Tailwind arbitrary values — see the note in `TemperatureChrome`.
+ */
+const ROW_TONES = {
+  selected: { background: "#c6e0dc", border: "#3f8f8a" },
+  unopened: { background: "#e2f0ee", border: "#c9dedb" },
+  opened: { background: "#fbfdfd", border: "#e6f1ef" },
+} as const;
 
 /**
  * @param workspaceRole Which product this is: the admin console or an
@@ -91,6 +112,9 @@ export function LeadsWorkspace({
 
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Read state is per-person and per-browser — see the hook for why it is not
+  // a field on the lead.
+  const { isOpened, markOpened } = useOpenedLeads(user?.uid);
   const [addOpen, setAddOpen] = useState(false);
   const [assigningLead, setAssigningLead] = useState<Lead | null>(null);
   const [banner, setBanner] = useState<{ tone: "error" | "success"; text: string } | null>(null);
@@ -235,21 +259,35 @@ export function LeadsWorkspace({
           {chips.map((key) => {
             const active = key === filter;
             const count = counts[key];
+            // Hot and Cold are a different axis from the stage chips, so when
+            // one is active it wears its own colour rather than the shared
+            // teal — the list below is filtered by temperature, and the chip
+            // row should say which kind of cut is in force.
+            const tone = key === "HOT" || key === "COLD" ? TEMPERATURE_TONES[key] : null;
             return (
               <button
                 key={key}
                 role="tab"
                 aria-selected={active}
                 onClick={() => selectFilter(key)}
-                className={`relative shrink-0 rounded-full border px-2.5 py-2 text-[12.5px] transition-colors ${
+                style={
+                  active && tone
+                    ? { background: tone.solid, borderColor: tone.solid, color: tone.onSolid }
+                    : !active && tone
+                      ? { color: tone.softText, borderColor: tone.softBorder }
+                      : undefined
+                }
+                className={`relative inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-2 text-[12.5px] transition-colors ${
                   active
                     ? "border-[#4f9c99] bg-[#4f9c99] text-white"
                     : "border-[#cfe2e0] bg-white text-[#5b6d6b] hover:border-[#8cc3bf]"
                 }`}
               >
+                {tone && <TemperatureIcon temperature={key as "HOT" | "COLD"} size={12} />}
                 <span>{LEAD_FILTER_LABELS[key]}</span>
-                {/* Only the action bucket is badged: intake for an admin,
-                    awaiting-acceptance for an employee. */}
+                {/* Only the action bucket is badged — awaiting-acceptance for
+                    an employee. The admin row has no such chip since New was
+                    removed, so `urgentChip` is null there. */}
                 {key === urgentChip && count > 0 && (
                   <span className="absolute -top-2 -right-2 flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-[#e05a4a] px-1.5 text-[11px] text-white">
                     {count}
@@ -280,21 +318,25 @@ export function LeadsWorkspace({
           ) : (
             visible.map((lead, index) => {
               const active = lead.id === selectedId;
+              const seen = isOpened(lead.id);
+              const tone = ROW_TONES[active ? "selected" : seen ? "opened" : "unopened"];
+              const temperature = leadTemperature(lead);
               return (
                 <button
                   key={lead.id}
-                  onClick={() => setSelectedId(lead.id)}
+                  onClick={() => {
+                    setSelectedId(lead.id);
+                    markOpened(lead.id);
+                  }}
                   aria-current={active ? "true" : undefined}
                   style={{
                     // Stagger only the first screenful; beyond that the delay
                     // would outlast the scroll and rows would appear to lag.
                     animationDelay: `${Math.min(index, 12) * 35}ms`,
+                    background: tone.background,
+                    borderColor: tone.border,
                   }}
-                  className={`animate-lead-row grid w-full grid-cols-[44px_1fr_auto] items-center gap-3 rounded-lg border px-3.5 py-3 text-left transition-colors ${
-                    active
-                      ? "border-[#4f9c99] bg-[#e4f0ef]"
-                      : "border-[#e0eeec] bg-[#eff7f6] hover:border-[#8cc3bf]"
-                  }`}
+                  className="animate-lead-row grid w-full grid-cols-[44px_1fr_auto] items-center gap-3 rounded-lg border px-3.5 py-3 text-left transition-colors hover:border-[#8cc3bf]"
                 >
                   <span
                     className="flex h-11 w-11 items-center justify-center rounded-full border-2 bg-white text-[13.5px] font-medium text-[#4a5c5a]"
@@ -305,7 +347,20 @@ export function LeadsWorkspace({
                   </span>
 
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium text-[#2b3a39]">{lead.name}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {/* Shading alone would carry the read state on colour
+                          only — this dot, and the text below it, give it a
+                          second and a third form. */}
+                      {!seen && !active && (
+                        <span
+                          className="h-[7px] w-[7px] shrink-0 rounded-full"
+                          style={{ background: "#3f8f8a" }}
+                          aria-hidden
+                        />
+                      )}
+                      <span className="truncate text-sm font-medium text-[#2b3a39]">{lead.name}</span>
+                      {!seen && !active && <span className="sr-only">(not opened yet)</span>}
+                    </span>
                     {/*
                       The design shows the lead ID here. The status rides along
                       because the avatar ring encodes it as colour, and colour
@@ -323,8 +378,16 @@ export function LeadsWorkspace({
                     <span className="text-right text-[11.5px] leading-tight text-[#5b6d6b]">
                       {formatBusinessDateTime(lead.createdAt)}
                     </span>
-                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#4f9c99] px-1 text-[11px] text-white">
-                      {lead.followUpCount ?? 0}
+                    <span className="flex items-center gap-1.5">
+                      {temperature.value && (
+                        <TemperaturePill temperature={temperature.value} manual={temperature.manual} />
+                      )}
+                      <span
+                        title={`${lead.followUpCount ?? 0} follow-ups logged`}
+                        className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#4f9c99] px-1 text-[11px] text-white"
+                      >
+                        {lead.followUpCount ?? 0}
+                      </span>
                     </span>
                   </span>
                 </button>

@@ -8,34 +8,62 @@
  * bucket.
  *
  * Each lead lands in exactly one of NEW / ACTIVE / CLOSED. TODAY cuts across
- * all three by creation date, so a lead can be both TODAY and ACTIVE.
+ * all three by creation date, so a lead can be both TODAY and ACTIVE — and so
+ * do HOT and COLD, which are a temperature (see `leadTemperature.ts`) rather
+ * than a pipeline stage.
  */
 
 import type { LeadStatus } from './leadStatus';
 import { resolveRange, withinRange, type DateRange } from './dates';
+import { leadTemperature, type LeadTemperature } from './leadTemperature';
 
-export type LeadFilterKey = 'ALL' | 'TODAY' | 'NEW' | 'PENDING' | 'ACTIVE' | 'CLOSED';
+export type LeadFilterKey =
+  | 'ALL' | 'TODAY' | 'NEW' | 'PENDING' | 'ACTIVE' | 'CLOSED' | 'HOT' | 'COLD';
 
 export type WorkspaceRole = 'admin' | 'employee';
 
 /**
  * Chip order, left to right.
  *
- * Admins triage intake, so they get NEW. An employee only ever sees leads
- * already assigned to them — an unassigned lead is never in their list — so
- * that slot becomes PENDING: assigned to you, not yet accepted, and on the
- * acceptance clock.
+ * Hot and Cold sit after Closed on both roles: they cut across the pipeline
+ * rather than continuing it, so putting them among the stage chips would
+ * suggest a lead moves *into* Hot the way it moves into Negotiation.
+ *
+ * The admin row has no New chip — removed at the owner's request. Unassigned
+ * intake still arrives at the top of All (the default chip, sorted newest
+ * first), the notification bell still fires on it, and `?filter=new` is still
+ * a valid deep link, so the old route redirect and the /home tile keep working.
+ *
+ * An employee never sees an unassigned lead at all, so their third chip is
+ * PENDING instead: assigned to you, not yet accepted, and on the acceptance
+ * clock. That one stays — it is the 5-minute window, and hiding it would cost
+ * people leads.
  */
-export const ADMIN_FILTER_ORDER: LeadFilterKey[] = ['ALL', 'TODAY', 'NEW', 'ACTIVE', 'CLOSED'];
-export const EMPLOYEE_FILTER_ORDER: LeadFilterKey[] = ['ALL', 'TODAY', 'PENDING', 'ACTIVE', 'CLOSED'];
+export const ADMIN_FILTER_ORDER: LeadFilterKey[] = ['ALL', 'TODAY', 'ACTIVE', 'CLOSED', 'HOT', 'COLD'];
+export const EMPLOYEE_FILTER_ORDER: LeadFilterKey[] = ['ALL', 'TODAY', 'PENDING', 'ACTIVE', 'CLOSED', 'HOT', 'COLD'];
 
 export function filterOrderFor(role: WorkspaceRole): LeadFilterKey[] {
   return role === 'employee' ? EMPLOYEE_FILTER_ORDER : ADMIN_FILTER_ORDER;
 }
 
+/**
+ * Filters a URL may name, which is a wider set than the chips on screen.
+ *
+ * NEW is parseable for an admin without being a chip, so the retired
+ * `/admin/leads/new` route and any bookmark of it still land on the intake
+ * queue rather than silently falling back to All.
+ */
+export function parsableFiltersFor(role: WorkspaceRole): LeadFilterKey[] {
+  const chips = filterOrderFor(role);
+  return role === 'admin' ? [...chips, 'NEW'] : chips;
+}
+
 /** The chip that carries a red badge, because it is the one needing action. */
-export function urgentFilterFor(role: WorkspaceRole): LeadFilterKey {
-  return role === 'employee' ? 'PENDING' : 'NEW';
+export function urgentFilterFor(role: WorkspaceRole): LeadFilterKey | null {
+  // The admin's action bucket was NEW, and NEW is no longer a chip — so on the
+  // admin row nothing is badged rather than the badge migrating to a chip that
+  // does not mean "needs you".
+  return role === 'employee' ? 'PENDING' : null;
 }
 
 export const LEAD_FILTER_LABELS: Record<LeadFilterKey, string> = {
@@ -45,6 +73,8 @@ export const LEAD_FILTER_LABELS: Record<LeadFilterKey, string> = {
   PENDING: 'Pending',
   ACTIVE: 'Active',
   CLOSED: 'Closed',
+  HOT: 'Hot',
+  COLD: 'Cold',
 };
 
 /**
@@ -99,6 +129,9 @@ export function bucketOf(
 interface BucketableLead {
   status: string;
   createdAt?: { toDate?: () => Date } | Date | null;
+  /** Both feed the temperature rule — see `leadTemperature.ts`. */
+  followUpCount?: number | null;
+  temperatureOverride?: LeadTemperature | null;
 }
 
 /**
@@ -116,6 +149,9 @@ export function matchesLeadFilter(
 ): boolean {
   if (key === 'ALL') return true;
   if (key === 'TODAY') return withinRange(lead.createdAt, todayRange ?? resolveRange('TODAY'));
+  // Temperature is orthogonal to the stage buckets: a hot lead is also an
+  // active one, so these are answered before `bucketOf` is consulted.
+  if (key === 'HOT' || key === 'COLD') return leadTemperature(lead).value === key;
   return bucketOf(lead.status, role) === key;
 }
 
@@ -127,13 +163,16 @@ export function countByFilter(
 ): Record<LeadFilterKey, number> {
   const range = todayRange ?? resolveRange('TODAY');
   const counts: Record<LeadFilterKey, number> = {
-    ALL: 0, TODAY: 0, NEW: 0, PENDING: 0, ACTIVE: 0, CLOSED: 0,
+    ALL: 0, TODAY: 0, NEW: 0, PENDING: 0, ACTIVE: 0, CLOSED: 0, HOT: 0, COLD: 0,
   };
 
   for (const lead of leads) {
     counts.ALL += 1;
     counts[bucketOf(lead.status, role)] += 1;
     if (withinRange(lead.createdAt, range)) counts.TODAY += 1;
+
+    const temperature = leadTemperature(lead).value;
+    if (temperature) counts[temperature] += 1;
   }
 
   return counts;
@@ -150,14 +189,14 @@ export function filterFromLegacyPath(path: string): LeadFilterKey {
 /**
  * Accepts a `?filter=` query value, falling back to ALL.
  *
- * Validated against the chips this role actually has, so an admin link pasted
- * into an employee session lands on All rather than an empty screen filtered by
- * a chip that isn't on the page.
+ * Validated against the filters this role can actually use, so an admin link
+ * pasted into an employee session lands on All rather than an empty screen
+ * filtered by something that isn't on the page.
  */
 export function parseFilterParam(
   raw: string | null | undefined,
   role: WorkspaceRole = 'admin'
 ): LeadFilterKey {
   const upper = (raw ?? '').toUpperCase();
-  return (filterOrderFor(role) as string[]).includes(upper) ? (upper as LeadFilterKey) : 'ALL';
+  return (parsableFiltersFor(role) as string[]).includes(upper) ? (upper as LeadFilterKey) : 'ALL';
 }

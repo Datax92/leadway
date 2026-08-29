@@ -17,7 +17,14 @@ import { useMemo, useState } from "react";
 import type { Lead } from "@/hooks/useLeads";
 import { useLeadHistory } from "@/hooks/useLeads";
 import { useDealForLead } from "@/hooks/useFinancials";
-import { addFollowUp, setLeadStatus, closeDeal, acceptLead, PAYMENT_METHODS } from "@/lib/clientActions";
+import { addFollowUp, setLeadStatus, setLeadTemperature, closeDeal, acceptLead, PAYMENT_METHODS } from "@/lib/clientActions";
+import {
+  COLD_FOLLOW_UP_THRESHOLD,
+  explainTemperature,
+  leadTemperature,
+  type LeadTemperature,
+} from "@/lib/leadTemperature";
+import { TEMPERATURE_TONES, TemperatureIcon } from "./TemperatureChrome";
 import { USER_SETTABLE_STATUSES, LEAD_STATUS_LABELS, isTerminal, type LeadStatus } from "@/lib/leadStatus";
 import { whatsAppUrl, telUrl, formatPhone } from "@/lib/phone";
 import { formatMoney } from "@/lib/money";
@@ -67,6 +74,7 @@ const EVENT_LABELS: Record<string, string> = {
   STATUS_CHANGED: "Status changed",
   FOLLOW_UP_ADDED: "Follow-up logged",
   DEAL_CLOSED: "Deal recorded & closed",
+  TEMPERATURE_CHANGED: "Hot / Cold changed",
 };
 
 /** Today in Asia/Karachi, as the yyyy-mm-dd a date input expects. */
@@ -243,6 +251,8 @@ export function LeadDetailPane({
           <span className="sr-only">
             Stage {stageIndex + 1} of {PIPELINE_ORDER.length}
           </span>
+
+          <TemperatureControl lead={lead} disabled={closed} getIdToken={getIdToken} onResult={setBanner} />
         </div>
 
         <div className="flex items-center gap-1.5 text-[12.5px] text-[#5b6d6b]">
@@ -441,6 +451,103 @@ function StageSelect({
         </option>
       ))}
     </select>
+  );
+}
+
+/**
+ * Hot / Cold / Auto.
+ *
+ * Three states, not two toggles, because "neither" is a real answer: most
+ * leads are simply being worked. Auto is the resting position — it hands the
+ * lead back to the rule (`lib/leadTemperature`), and it is shown as selected
+ * whenever nobody has pinned anything, so the control always reflects where
+ * the current reading came from.
+ *
+ * The button that is already active is still clickable and clears back to
+ * Auto, so a mis-click is one click to undo.
+ */
+function TemperatureControl({
+  lead,
+  disabled,
+  getIdToken,
+  onResult,
+}: {
+  lead: Lead;
+  disabled: boolean;
+  getIdToken: () => Promise<string>;
+  onResult: (b: Banner) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const { value, manual } = leadTemperature(lead);
+
+  // Closed leads carry no temperature at all, so the control would only offer
+  // a write the server is going to reject.
+  if (disabled) return null;
+
+  const apply = async (next: LeadTemperature | null) => {
+    setBusy(true);
+    onResult(null);
+    try {
+      const result = await setLeadTemperature(await getIdToken(), lead.id, next);
+      if (!result.ok) onResult({ tone: "error", text: result.error });
+    } catch {
+      onResult({ tone: "error", text: "Could not reach the server. Check your connection." });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const options: Array<{ key: LeadTemperature | null; label: string }> = [
+    { key: "HOT", label: "Hot" },
+    { key: "COLD", label: "Cold" },
+    { key: null, label: "Auto" },
+  ];
+
+  return (
+    <div
+      className="flex items-center gap-2"
+      role="group"
+      aria-label="Lead temperature"
+      title={explainTemperature(lead)}
+    >
+      <span className="text-[12.5px] text-[#5b6d6b]">Temperature:</span>
+      <div className="flex items-center gap-1 rounded-full border border-[#cfe2e0] bg-white p-[3px]">
+        {options.map((option) => {
+          const selected = option.key === null ? !manual : manual && value === option.key;
+          const tone = option.key ? TEMPERATURE_TONES[option.key] : null;
+          return (
+            <button
+              key={option.label}
+              type="button"
+              disabled={busy}
+              aria-pressed={selected}
+              onClick={() => apply(selected && option.key !== null ? null : option.key)}
+              style={
+                selected && tone
+                  ? { background: tone.solid, color: tone.onSolid }
+                  : selected
+                    ? { background: "#e4f0ef", color: "#2f7d78" }
+                    : tone
+                      ? { color: tone.softText }
+                      : { color: "#7e918f" }
+              }
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors disabled:opacity-50"
+            >
+              {option.key && <TemperatureIcon temperature={option.key} size={11} />}
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+      {/* The rule, spelled out. Hidden on narrow panes where the tooltip and
+          the screen-reader text still carry it. */}
+      <span className="hidden text-[11.5px] text-[#9aacaa] xl:inline">
+        {value === null && !manual
+          ? `Cold after ${COLD_FOLLOW_UP_THRESHOLD} unanswered follow-ups`
+          : explainTemperature(lead)}
+      </span>
+      <span className="sr-only">{explainTemperature(lead)}</span>
+    </div>
   );
 }
 

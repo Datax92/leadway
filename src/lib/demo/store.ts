@@ -9,7 +9,8 @@ import type { AccountRecord } from '@/hooks/useAccounts';
 import type { CampaignRecord } from '@/hooks/useCampaigns';
 import type { AttendanceRecord } from '@/hooks/useAttendance';
 import { isValidIp, normalizeIp, type AttendanceStatus } from '@/lib/attendance';
-import type { LeadStatus } from '@/lib/leadStatus';
+import { isTerminal, type LeadStatus } from '@/lib/leadStatus';
+import type { LeadTemperature } from '@/lib/leadTemperature';
 import { ADMIN_ASSIGN_WINDOW_MS, MIN_PRIORITY, MAX_PRIORITY } from '@/lib/constants/distribution';
 import { startOfKarachiDay, karachiDayKey, karachiMonthKey } from '@/lib/dates';
 import { normalizeJobTitle } from '@/lib/constants/roles';
@@ -294,8 +295,10 @@ function seed(): DemoState {
       followUpCount: 1, callCount: 1, distributionMethod: 'MANUAL',
     }),
     mk('lead_1007', 'Kamran Butt', '923006665544', 'k.butt@gmail.com', 'Lahore', 'NO_RESPONSE', 1, 'demo-emp-2', {
+      // Chased past the cold threshold and still silent — the archetype the
+      // Cold filter exists for.
       createdAt: daysAgo(4), assignedAt: daysAgo(4), acceptedAt: daysAgo(4),
-      followUpCount: 4, callCount: 6, distributionMethod: 'AUTO_REASSIGN',
+      followUpCount: 12, callCount: 16, distributionMethod: 'AUTO_REASSIGN',
     }),
     mk('lead_1008', 'Nida Aslam', '923331112233', 'nida.aslam@gmail.com', 'Faisalabad', 'CLOSED_WON', 2, 'demo-emp-1', {
       createdAt: daysAgo(9), assignedAt: daysAgo(9), acceptedAt: daysAgo(9), closedAt: daysAgo(2),
@@ -630,6 +633,25 @@ export const demo = {
     if (lead.status === 'ASSIGNED') return fail('Accept this lead before updating its status.');
     patchLead(leadId, { status });
     addEvent(leadId, 'STATUS_CHANGED', actorUid, { from: lead.status, to: status });
+    emit();
+    return ok(undefined);
+  },
+
+  /** Mirrors `setLeadTemperature`: stores only the manual pin, never the rule. */
+  setLeadTemperature(leadId: string, temperature: LeadTemperature | null, actorUid: string): Result {
+    const lead = state.leads.find((l) => l.id === leadId);
+    if (!lead) return fail('That lead no longer exists.');
+    if (isTerminal(lead.status)) {
+      return fail('This lead is closed — its temperature no longer applies.');
+    }
+    const current = lead.temperatureOverride ?? null;
+    if (current === temperature) return ok(undefined);
+
+    patchLead(leadId, { temperatureOverride: temperature ?? undefined });
+    addEvent(leadId, 'TEMPERATURE_CHANGED', actorUid, {
+      from: current ?? 'auto',
+      to: temperature ?? 'auto',
+    });
     emit();
     return ok(undefined);
   },

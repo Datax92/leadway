@@ -4,6 +4,7 @@ import { adminDb } from "@/lib/firebase/server";
 import { verifyAuth, requireAdmin } from "@/lib/firebase/serverAuth";
 import { runAction, UserFacingError, type ActionResult } from "@/lib/actionResult";
 import { isTerminal, isUserSettable, type LeadStatus } from "@/lib/leadStatus";
+import type { LeadTemperature } from "@/lib/leadTemperature";
 import { parseMoney } from "@/lib/money";
 import { toE164Digits } from "@/lib/phone";
 import { FieldValue, Transaction } from "firebase-admin/firestore";
@@ -263,6 +264,62 @@ export async function setLeadStatus(
         actorUid: auth.uid,
         at: FieldValue.serverTimestamp(),
         meta: { from: lead.status, to: status },
+      });
+    });
+  });
+}
+
+/**
+ * Pins a lead Hot or Cold by hand, or clears the pin.
+ *
+ * Temperature is normally derived on read (`lib/leadTemperature`), so nothing
+ * is stored for a lead following the rule. This writes only the *exception* —
+ * the rep who has had a call the follow-up count knows nothing about. Passing
+ * `null` deletes the field, which is what puts the lead back under the rule;
+ * writing `null` instead would leave a tombstone that reads as "someone made a
+ * decision here" forever.
+ */
+export async function setLeadTemperature(
+  token: string,
+  leadId: string,
+  temperature: LeadTemperature | null
+): Promise<ActionResult> {
+  return runAction("setLeadTemperature", async () => {
+    const auth = await verifyAuth(token);
+
+    if (temperature !== null && temperature !== "HOT" && temperature !== "COLD") {
+      throw new UserFacingError("A lead can only be marked Hot or Cold.");
+    }
+
+    await adminDb.runTransaction(async (t: Transaction) => {
+      const leadRef = adminDb.collection("leads").doc(leadId);
+      const leadSnap = await t.get(leadRef);
+
+      if (!leadSnap.exists) {
+        throw new UserFacingError("That lead no longer exists.");
+      }
+
+      const lead = leadSnap.data()!;
+
+      if (auth.role !== "admin" && lead.assignedUserId !== auth.uid) {
+        throw new UserFacingError("This lead is not assigned to you.");
+      }
+      if (isTerminal(lead.status)) {
+        throw new UserFacingError("This lead is closed — its temperature no longer applies.");
+      }
+
+      const current = (lead.temperatureOverride ?? null) as LeadTemperature | null;
+      if (current === temperature) return;
+
+      t.update(leadRef, {
+        temperatureOverride: temperature ?? FieldValue.delete(),
+      });
+
+      t.create(leadRef.collection("events").doc(), {
+        type: "TEMPERATURE_CHANGED",
+        actorUid: auth.uid,
+        at: FieldValue.serverTimestamp(),
+        meta: { from: current ?? "auto", to: temperature ?? "auto" },
       });
     });
   });
