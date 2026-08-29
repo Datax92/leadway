@@ -588,3 +588,46 @@ neither end of a day allowed to fall in the future.
   horizontal overflow, zero console errors, the attendance card renders
   observed times with an Office badge, an invalid office IP is rejected and a
   valid one saves.
+
+### 2026-08-29 — Day End Report rebuilt with inline styles (renders anywhere)
+
+**Reported:** on the owner's machine the Attendance bar rendered with no teal
+ground, white text turned dark, and the MTD/YTD tiles dropped below it.
+
+**Cause:** the card's colours were Tailwind *arbitrary values*
+(`bg-[#3d8b85]`, `text-white`, `rounded-[18px]`). Tailwind v4 only emits an
+arbitrary value if its content scanner saw that exact string in a file it was
+watching. A stale cache, a partial file copy, or a build that ran before these
+components existed drops the rule silently — the element then has no
+background, the heading falls back to the global `h1–h6 { color }` rule, and
+the `lg:` grid never applies so the row collapses to one column. That is
+exactly the reported symptom, and it is invisible in review because the code
+looks correct.
+
+**Fix:** the whole screen is now **inline-styled** — colours, sizes, radii,
+gaps, borders. Inline styles cannot be missed by a scanner, so the dashboard
+renders identically on any machine regardless of what the Tailwind build saw.
+The only exception is the two responsive row rules, which cannot be expressed
+inline; they are plain CSS (`.dayend-row-attendance`, `.dayend-row-split`) in
+`globals.css`, not utilities. `T` in `dayEndChrome.tsx` is the single source
+for every colour on the screen.
+
+This is a deliberate departure from the app's Tailwind convention, justified by
+the requirement that this one screen be exact on machines we do not control.
+
+**Also reported:** every figure read 0% with
+`FirebaseError: Missing or insufficient permissions` from `useAttendance` and
+`useTeamKpi`. `attendance` and `users/{uid}/kpiMonths` are new collections whose
+Security Rules had been written but **not deployed** — the live project was
+still enforcing the previous ruleset. Resolved by `npm run deploy:rules`.
+
+To stop that class of problem reading as real data, the dashboard now shows a
+red banner naming the error and pointing at `npm run deploy:rules` whenever a
+KPI or attendance read is denied. A wall of honest-looking zeros hiding a
+permissions failure is worse than an error message.
+
+- **Validation**: `typecheck` 0 errors, `test` 97/97, `build` 33 routes,
+  `eslint src` unchanged at 7 pre-existing errors. Verified in Chromium at
+  1500x1250 @2x for both roles: zero console errors, no horizontal overflow,
+  and the Attendance section's *computed* background asserted as
+  `rgb(61, 139, 133)` rather than trusted from a screenshot.

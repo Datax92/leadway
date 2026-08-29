@@ -1,13 +1,16 @@
 "use client";
 
 /**
- * The attendance card from the Day End Report.
+ * The attendance bar from the Day End Report.
  *
  * Check In, Check Out and Total Working hr are **observed, not declared**: the
  * day opens on the employee's first signed-in activity and closes on their
  * last, so there is no control to press and nothing to falsify except by
  * actually working. The office/remote badge is decided server-side from the
  * request's own IP — see `lib/attendance`.
+ *
+ * Styled inline for the same reason as the rest of `dayEndChrome`: this card's
+ * teal ground must never depend on a build step having noticed the file.
  */
 
 import { formatBusinessDate } from "@/lib/dates";
@@ -19,6 +22,7 @@ import {
 } from "@/lib/attendance";
 import type { AttendanceDay } from "@/hooks/useAttendance";
 import { Building2, Wifi, HelpCircle } from "lucide-react";
+import { T } from "./dayEndChrome";
 
 const NETWORK_ICON: Record<AttendanceNetwork, typeof Building2> = {
   OFFICE: Building2,
@@ -37,12 +41,33 @@ function TimeBox({
   emphasis?: boolean;
 }) {
   return (
-    <div className="min-w-0">
-      <div className="mb-2 text-center text-[14.5px] font-medium text-white/90">{label}</div>
+    <div style={{ minWidth: 0 }}>
       <div
-        className={`flex h-[52px] min-w-[104px] items-center justify-center rounded-[12px] px-4 text-[16px] font-semibold tabular-nums sm:min-w-[122px] ${
-          emphasis ? "bg-[#2c6f6a] text-white" : "bg-white text-[#123734]"
-        }`}
+        style={{
+          marginBottom: 8,
+          textAlign: "center",
+          fontSize: 14.5,
+          fontWeight: 500,
+          color: "rgba(255,255,255,0.92)",
+        }}
+      >
+        {label}
+      </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          height: 46,
+          minWidth: 112,
+          padding: "0 18px",
+          borderRadius: 12,
+          fontSize: 16,
+          fontWeight: 600,
+          fontVariantNumeric: "tabular-nums",
+          background: emphasis ? T.attendanceDark : T.white,
+          color: emphasis ? T.white : T.ink,
+        }}
       >
         {value}
       </div>
@@ -55,28 +80,62 @@ export function AttendanceStrip({ today }: { today: AttendanceDay | null }) {
   const NetworkIcon = NETWORK_ICON[network];
 
   return (
-    <section className="flex flex-wrap items-center justify-between gap-x-8 gap-y-6 rounded-[18px] bg-[#3d8b85] px-6 py-6 sm:px-8">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-[30px] leading-none font-bold tracking-[-0.4px] text-white">
+    <section
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: "24px 32px",
+        borderRadius: 18,
+        background: T.attendance,
+        padding: "26px 30px",
+      }}
+    >
+      <div style={{ minWidth: 0 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+          <h2
+            style={{
+              margin: 0,
+              fontSize: 30,
+              lineHeight: 1,
+              fontWeight: 700,
+              letterSpacing: "-0.4px",
+              color: T.white,
+            }}
+          >
             Attendance
           </h2>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/18 px-2.5 py-1 text-[12px] font-medium text-white">
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              borderRadius: 999,
+              background: "rgba(255,255,255,0.18)",
+              padding: "4px 10px",
+              fontSize: 12,
+              fontWeight: 500,
+              color: T.white,
+            }}
+          >
             <NetworkIcon size={12} />
             {NETWORK_LABELS[network]}
           </span>
         </div>
-        <p className="mt-2 text-[15px] text-white/80">{formatBusinessDate(new Date())}</p>
+        <p style={{ margin: "8px 0 0", fontSize: 15, color: "rgba(255,255,255,0.8)" }}>
+          {formatBusinessDate(new Date())}
+        </p>
       </div>
 
-      <div className="flex flex-wrap items-end gap-x-5 gap-y-4">
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "16px 20px" }}>
         <TimeBox label="Check In" value={formatClock(today?.firstAt ?? null)} />
         <TimeBox label="Check Out" value={formatClock(today?.lastAt ?? null)} />
         <TimeBox
           label="Total Working hr"
           // A day that has opened but has barely run reads "0min". The dash is
           // reserved for a day with no record at all — the two are different
-          // things and an em dash for both would hide someone just starting.
+          // things and one glyph for both would hide someone just starting.
           value={today?.firstAt ? (today.minutes > 0 ? formatWorkedHours(today.minutes) : "0min") : "—"}
           emphasis
         />

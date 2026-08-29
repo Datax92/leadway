@@ -8,6 +8,11 @@
  * only their own numbers. Nothing is role-forked beyond that scope and the
  * "leads waiting to be accepted" block, which only an employee can act on.
  *
+ * Layout and every design value are inline styles rather than Tailwind
+ * arbitrary classes — see the note at the top of `dayEndChrome`. This screen
+ * must render identically on any machine, including one whose Tailwind build
+ * never scanned these files.
+ *
  * Everything measured is an attainment against a target (see `lib/kpi`):
  *
  *   Attendance       observed from activity, located by IP (`lib/attendance`)
@@ -38,7 +43,7 @@ import {
   GroupedBarChart,
   PortfolioRow,
   SectionCard,
-  TEAL,
+  T,
   type Series,
 } from "@/components/dashboard/dayEndChrome";
 import { AlertTriangle, Briefcase, Clock, Target, TrendingUp } from "lucide-react";
@@ -63,22 +68,28 @@ function CountdownBadge({ deadline }: { deadline: { toMillis?: () => number } | 
   if (!deadlineMs) return null;
 
   const remaining = deadlineMs - now;
-  if (remaining <= 0) {
-    return (
-      <span className="flex shrink-0 items-center gap-1 rounded-full border border-[#efc9c0] bg-[#fdeeeb] px-2.5 py-0.5 text-[11.5px] text-[#a33a29]">
-        <Clock size={11} />
-        Window closed
-      </span>
-    );
-  }
-
-  const minutes = Math.floor(remaining / 60000);
-  const seconds = Math.floor((remaining % 60000) / 1000);
+  const expired = remaining <= 0;
+  const minutes = Math.floor(Math.max(remaining, 0) / 60000);
+  const seconds = Math.floor((Math.max(remaining, 0) % 60000) / 1000);
 
   return (
-    <span className="flex shrink-0 items-center gap-1 rounded-full border border-[#e3d8bf] bg-[#fbf6ea] px-2.5 py-0.5 text-[11.5px] tabular-nums text-[#8a7440]">
+    <span
+      style={{
+        display: "flex",
+        flexShrink: 0,
+        alignItems: "center",
+        gap: 5,
+        borderRadius: 999,
+        border: `1px solid ${expired ? "#efc9c0" : "#e3d8bf"}`,
+        background: expired ? "#fdeeeb" : "#fbf6ea",
+        padding: "2px 10px",
+        fontSize: 11.5,
+        fontVariantNumeric: "tabular-nums",
+        color: expired ? "#a33a29" : "#8a7440",
+      }}
+    >
       <Clock size={11} />
-      {minutes}:{String(seconds).padStart(2, "0")} left
+      {expired ? "Window closed" : `${minutes}:${String(seconds).padStart(2, "0")} left`}
     </span>
   );
 }
@@ -95,19 +106,31 @@ function PeriodTile({
 }) {
   return (
     <div
-      className="flex min-w-[168px] flex-1 flex-col items-center gap-3 rounded-[18px] px-5 py-5"
-      style={{ backgroundColor: background }}
+      style={{
+        display: "flex",
+        flex: 1,
+        minWidth: 172,
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 12,
+        borderRadius: 18,
+        background,
+        padding: "20px 22px",
+      }}
     >
-      <span className="self-start text-[16px] font-semibold text-white">{label}</span>
+      <span style={{ alignSelf: "flex-start", fontSize: 16, fontWeight: 600, color: T.white }}>
+        {label}
+      </span>
       <Donut
         actual={attainment}
         target={1}
-        size={104}
-        thickness={11}
-        color="#ffffff"
+        size={110}
+        thickness={12}
+        color={T.white}
         trackColor="rgba(255,255,255,0.28)"
         decimals={1}
-        valueClassName="text-[19px] leading-none font-semibold tabular-nums text-white"
+        valueSize={21}
+        valueColor={T.white}
       />
     </div>
   );
@@ -180,79 +203,176 @@ export default function HomePage() {
     0
   );
 
+  // A denied read is not the same as a quiet month. Saying so beats a wall of
+  // honest-looking zeros that are really a permissions problem.
+  const dataError = kpi.error ?? attendance.error;
+
   return (
     <div
-      className={`space-y-4 transition-all duration-500 ease-out ${
-        mounted ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0"
-      }`}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 16,
+        opacity: mounted ? 1 : 0,
+        transform: mounted ? "translateY(0)" : "translateY(12px)",
+        transition: "opacity 500ms ease-out, transform 500ms ease-out",
+      }}
     >
-      {/* ---------------------------------------------------------------- */}
-      {/* Greeting                                                          */}
-      {/* ---------------------------------------------------------------- */}
+      {/* ------------------------------------------------------------------ */}
+      {/* Greeting                                                            */}
+      {/* ------------------------------------------------------------------ */}
       <header>
-        <h1 className="text-[34px] leading-tight font-bold tracking-[-0.6px] text-[#123734] sm:text-[40px]">
+        <h1
+          style={{
+            margin: 0,
+            fontSize: 40,
+            lineHeight: 1.15,
+            fontWeight: 700,
+            letterSpacing: "-0.8px",
+            color: T.ink,
+          }}
+        >
           Hi {displayName}
         </h1>
-        <p className="mt-0.5 text-[24px] leading-tight font-semibold text-[#4f9c99] sm:text-[28px]">
+        <p
+          style={{
+            margin: "2px 0 0",
+            fontSize: 28,
+            lineHeight: 1.2,
+            fontWeight: 600,
+            color: T.mtd,
+          }}
+        >
           Day End Report
         </p>
       </header>
 
+      {dataError && (
+        <div
+          role="alert"
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 10,
+            borderRadius: 14,
+            border: "1px solid #f0c4bd",
+            background: "#fdeeeb",
+            padding: "12px 16px",
+            fontSize: 13,
+            color: "#a33a29",
+          }}
+        >
+          <AlertTriangle size={15} style={{ marginTop: 1, flexShrink: 0 }} />
+          <span>
+            {dataError} Figures below may read zero until this is resolved — if these collections
+            are new, the Firestore Security Rules need deploying (<code>npm run deploy:rules</code>).
+          </span>
+        </div>
+      )}
+
       {/* Leads still waiting on this employee — the one thing on this page   */}
       {/* that is an action rather than a report.                             */}
       {!isAdmin && awaitingAccept.length > 0 && (
-        <section className="rounded-[18px] border border-[#e3d8bf] bg-[#fbf6ea] px-5 py-4">
-          <div className="mb-3 flex items-center gap-2">
-            <AlertTriangle className="shrink-0 text-[#c99a3f]" size={17} />
-            <h2 className="text-[14px] font-semibold text-[#6f5a29]">
+        <section
+          style={{
+            borderRadius: 18,
+            border: "1px solid #e3d8bf",
+            background: "#fbf6ea",
+            padding: "16px 20px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+            <AlertTriangle size={17} style={{ flexShrink: 0, color: "#c99a3f" }} />
+            <h2 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "#6f5a29" }}>
               {awaitingAccept.length} lead{awaitingAccept.length === 1 ? "" : "s"} waiting for you to
               accept
             </h2>
           </div>
-          <div className="space-y-2">
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {awaitingAccept.map((lead) => (
               <button
                 key={lead.id}
                 type="button"
                 onClick={() => setViewingLead(lead)}
-                className="flex w-full flex-col justify-between gap-3 rounded-xl border border-[#efe6d0] bg-white px-4 py-3 text-left transition-colors hover:border-[#8cc3bf] sm:flex-row sm:items-center"
+                style={{
+                  display: "flex",
+                  width: "100%",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  borderRadius: 12,
+                  border: "1px solid #efe6d0",
+                  background: T.white,
+                  padding: "12px 16px",
+                  textAlign: "left",
+                  cursor: "pointer",
+                }}
               >
-                <div className="min-w-0">
-                  <span className="text-[13.5px] text-[#123734]">{lead.name}</span>
-                  <p className="mt-0.5 truncate text-[11.5px] text-[#9aacaa]">
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: 13.5, color: T.ink }}>{lead.name}</span>
+                  <span
+                    style={{
+                      display: "block",
+                      marginTop: 2,
+                      fontSize: 11.5,
+                      color: T.faint,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
                     {lead.source.replace(/_/g, " ").toLowerCase()}
                     {lead.campaignName ? ` · ${lead.campaignName}` : ""}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
+                  </span>
+                </span>
+                <span style={{ display: "flex", flexShrink: 0, alignItems: "center", gap: 12 }}>
                   {lead.acceptDeadlineAt && <CountdownBadge deadline={lead.acceptDeadlineAt} />}
-                  <span className="rounded-full bg-[#3f8f8a] px-3.5 py-1.5 text-[12.5px] text-white">
+                  <span
+                    style={{
+                      borderRadius: 999,
+                      background: T.ring,
+                      padding: "6px 14px",
+                      fontSize: 12.5,
+                      color: T.white,
+                    }}
+                  >
                     Review &amp; Accept
                   </span>
-                </div>
+                </span>
               </button>
             ))}
           </div>
         </section>
       )}
 
-      {/* ---------------------------------------------------------------- */}
-      {/* Attendance + the two period tiles                                 */}
-      {/* ---------------------------------------------------------------- */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+      {/* ------------------------------------------------------------------ */}
+      {/* Attendance + the two period tiles                                   */}
+      {/* ------------------------------------------------------------------ */}
+      <div className="dayend-row-attendance">
         <AttendanceStrip today={attendance.today} />
-        <div className="flex gap-4">
-          <PeriodTile label="MTD" attainment={kpi.mtdOverall} background={TEAL.mtd} />
-          <PeriodTile label="YTD" attainment={kpi.ytdOverall} background={TEAL.ytd} />
+        <div style={{ display: "flex", gap: 16 }}>
+          <PeriodTile label="MTD" attainment={kpi.mtdOverall} background={T.mtd} />
+          <PeriodTile label="YTD" attainment={kpi.ytdOverall} background={T.ytd} />
         </div>
       </div>
 
-      {/* ---------------------------------------------------------------- */}
-      {/* KPI — MTD and YTD                                                 */}
-      {/* ---------------------------------------------------------------- */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)]">
+      {/* ------------------------------------------------------------------ */}
+      {/* KPI — MTD and YTD                                                   */}
+      {/* ------------------------------------------------------------------ */}
+      <div className="dayend-row-split">
         <SectionCard icon={<TrendingUp size={19} />} title="KPI – MTD">
-          <div className="flex h-full flex-wrap items-center justify-around gap-6 pt-2">
+          <div
+            style={{
+              display: "flex",
+              height: "100%",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-around",
+              gap: 20,
+              paddingTop: 6,
+            }}
+          >
             {kpi.mtdReadings.map((reading) => (
               <Donut
                 key={reading.metric}
@@ -270,7 +390,16 @@ export default function HomePage() {
           actions={
             <>
               <ChartLegend series={series} />
-              <span className="rounded-full bg-[#f0f6f5] px-3.5 py-1.5 text-[13.5px] tabular-nums text-[#4a5f5d]">
+              <span
+                style={{
+                  borderRadius: 999,
+                  background: T.divider,
+                  padding: "6px 14px",
+                  fontSize: 13.5,
+                  fontVariantNumeric: "tabular-nums",
+                  color: T.body,
+                }}
+              >
                 {kpi.year}
               </span>
             </>
@@ -280,12 +409,12 @@ export default function HomePage() {
         </SectionCard>
       </div>
 
-      {/* ---------------------------------------------------------------- */}
-      {/* Target Achieved + Portfolio                                       */}
-      {/* ---------------------------------------------------------------- */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)]">
+      {/* ------------------------------------------------------------------ */}
+      {/* Target Achieved + Portfolio                                         */}
+      {/* ------------------------------------------------------------------ */}
+      <div className="dayend-row-split">
         <SectionCard icon={<Target size={19} />} title="Target Achieved">
-          <div className="grid grid-cols-2 gap-4 pt-1">
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, paddingTop: 4 }}>
             {(
               [
                 { label: "MTD", actual: kpi.mtd.revenue, target: kpi.mtdTargets.revenue },
@@ -294,12 +423,27 @@ export default function HomePage() {
             ).map((cell) => (
               <div
                 key={cell.label}
-                className="rounded-[14px] border border-[#eaf3f2] bg-[#f8fbfb] px-4 py-5"
+                style={{
+                  borderRadius: 14,
+                  border: `1px solid #eaf3f2`,
+                  background: T.softCard,
+                  padding: "18px 14px",
+                }}
               >
-                <div className="mb-3 text-[15px] font-medium text-[#4a5f5d]">{cell.label}</div>
-                <Donut actual={cell.actual} target={cell.target} size={132} thickness={13} decimals={2} />
-                <p className="mt-3 text-center text-[12px] tabular-nums text-[#9aacaa]">
-                  {formatMoney(cell.actual)} of {formatMoney(cell.target)}
+                <div style={{ marginBottom: 12, fontSize: 15, fontWeight: 500, color: T.body }}>
+                  {cell.label}
+                </div>
+                <Donut actual={cell.actual} target={cell.target} size={116} thickness={12} decimals={2} valueSize={20} />
+                <p
+                  style={{
+                    margin: "12px 0 0",
+                    textAlign: "center",
+                    fontSize: 11.5,
+                    fontVariantNumeric: "tabular-nums",
+                    color: T.faint,
+                  }}
+                >
+                  {formatCompactMoney(cell.actual)} of {formatCompactMoney(cell.target)}
                 </p>
               </div>
             ))}
@@ -315,26 +459,48 @@ export default function HomePage() {
           ) : (
             <>
               <div>
-                {DEAL_CATEGORIES.map((category) => (
+                {DEAL_CATEGORIES.map((category, index) => (
                   <PortfolioRow
                     key={category}
                     label={category}
                     value={kpi.portfolio[category] ?? 0}
                     total={portfolioTotal}
-                    tint={CATEGORY_TINTS[category] ?? TEAL.ring}
-                    // Compact here: the exact figure would crowd out the bar
-                    // it labels, and it is on the Closed Deals ledger anyway.
+                    tint={CATEGORY_TINTS[category] ?? T.ring}
+                    // Compact here: the exact figure would crowd out the bar it
+                    // labels, and it is on the Closed Deals ledger anyway.
                     formatValue={formatCompactMoney}
+                    last={index === DEAL_CATEGORIES.length - 1}
                   />
                 ))}
               </div>
-              <div className="mt-5 flex items-center justify-between border-t border-[#e6f0ee] pt-4">
-                <span className="text-[12px] tracking-[1.1px] text-[#9aacaa] uppercase">
+              <div
+                style={{
+                  marginTop: 18,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  borderTop: `1px solid ${T.border}`,
+                  paddingTop: 16,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 12,
+                    letterSpacing: "1.1px",
+                    textTransform: "uppercase",
+                    color: T.faint,
+                  }}
+                >
                   Total Portfolio
                 </span>
                 <span
-                  className="text-[21px] font-bold tabular-nums text-[#2f7d78]"
                   title={formatMoney(portfolioTotal)}
+                  style={{
+                    fontSize: 22,
+                    fontWeight: 700,
+                    fontVariantNumeric: "tabular-nums",
+                    color: T.ringDeep,
+                  }}
                 >
                   {formatCompactMoney(portfolioTotal)}
                 </span>
